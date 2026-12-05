@@ -67,19 +67,9 @@ pdf-unlocker/
 │   ├── win_dnd.py               # 原生 Windows WM_DROPFILES 滑鼠拖放掛鉤
 │   ├── gui.py                   # CustomTkinter 四模式現代化桌面介面
 │   └── cli.py                   # 命令列工具
-├── dist/PDFUnlocker.exe         # 打包完成的單一獨立執行檔
 └── tests/
     ├── test_engine.py           # 解密引擎與批次測試
     ├── test_word_converter.py   # PDF 轉 Word 測試
     ├── test_office_converters.py# PDF 轉 Excel ＆ PPT 測試
     └── test_gui.py              # 四模式 GUI 與即時拖放整合測試
-```
-
----
-
-## 🧪 執行測試
-
-```powershell
-cd C:\Users\denis\.gemini\antigravity\scratch\pdf-unlocker
-.\.venv\Scripts\python.exe -m pytest -v
 ```
