@@ -75,6 +75,10 @@ def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
         if (drop_posted.is_set() and app.rows) or time.monotonic() >= deadline_main:
             observed_names.extend(r.source_path.name for r in app.rows)
 
+            # Verify Open Output button enables as soon as files are queued
+            lang_checks["open_btn_state"] = str(app.open_output_btn.cget("state"))
+            lang_checks["open_target"] = str(app._resolve_open_output_target())
+
             # Verify 4 modes in Traditional Chinese
             for mode in (MODE_TO_WORD, MODE_TO_EXCEL, MODE_TO_PPT, MODE_UNLOCK):
                 app.select_mode(mode)
@@ -120,6 +124,8 @@ def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
     app.mainloop()
 
     assert observed_names == ["中文拖放測試.pdf"]
+    assert lang_checks["open_btn_state"] == "normal"
+    assert Path(lang_checks["open_target"]).resolve() == tmp_path.resolve()
     assert any("Word" in t for t in mode_checks_zh)
     assert any("Excel" in t for t in mode_checks_zh)
     assert any("PPT" in t for t in mode_checks_zh)

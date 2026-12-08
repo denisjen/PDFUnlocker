@@ -130,9 +130,12 @@ def open_in_file_explorer(target_path: Path, translator: Translator | None = Non
         resolved = target_path.resolve()
         if sys.platform == "win32":
             if resolved.is_file():
-                subprocess.Popen(["explorer", f"/select,{resolved}"])
+                # Pass "/select," and path as separate args so spaces/Unicode/OneDrive paths work reliably
+                subprocess.Popen(["explorer.exe", "/select,", str(resolved)])
             elif resolved.is_dir():
                 os.startfile(str(resolved))
+            elif resolved.parent.exists():
+                os.startfile(str(resolved.parent))
         elif sys.platform == "darwin":
             subprocess.Popen(["open", "-R", str(resolved)])
         else:
@@ -843,6 +846,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.right_settings_container.grid_rowconfigure(0, weight=1)
 
         self.custom_dir_var = ctk.StringVar(value="")
+        self.custom_dir_var.trace_add("write", lambda *_args: self._refresh_open_output_button())
 
         # Right card A: Unlock Output options
         self.out_card = ctk.CTkFrame(
@@ -1538,10 +1542,50 @@ class PdfUnlockerApp(ctk.CTk):
         else:
             self.ppt_images_cb.grid(row=0, column=0, columnspan=2, sticky="w")
 
+    def _resolve_open_output_target(self) -> Path | None:
+        """Resolve the best existing file or folder to open when clicking 'Open Output'."""
+        if self._last_output_path is not None and self._last_output_path.exists():
+            return self._last_output_path
+
+        # Check active mode's custom folder if selected
+        active_out_mode = {
+            MODE_UNLOCK: self.output_mode_var.get(),
+            MODE_TO_WORD: self.word_out_mode_var.get(),
+            MODE_TO_EXCEL: self.excel_out_mode_var.get(),
+            MODE_TO_PPT: self.ppt_out_mode_var.get(),
+        }.get(self._active_mode, "same_folder")
+
+        raw_custom = self.custom_dir_var.get().strip()
+        if active_out_mode == "custom_folder" and raw_custom:
+            custom_path = Path(raw_custom)
+            if custom_path.exists():
+                return custom_path
+
+        # Fall back to the first row's output file or source folder
+        for row in self.rows:
+            if row.output_path is not None and row.output_path.exists():
+                return row.output_path
+        for row in self.rows:
+            if row.source_path.parent.exists():
+                return row.source_path.parent
+
+        if raw_custom:
+            custom_path = Path(raw_custom)
+            if custom_path.exists():
+                return custom_path
+        return None
+
+    def _refresh_open_output_button(self) -> None:
+        if not hasattr(self, "open_output_btn"):
+            return
+        target = self._resolve_open_output_target()
+        self.open_output_btn.configure(state="normal" if target is not None else "disabled")
+
     def _choose_output_dir(self) -> None:
         selected = filedialog.askdirectory(title=self.tr("dlg_choose_output_dir"))
         if selected:
             self.custom_dir_var.set(selected)
+            self._refresh_open_output_button()
 
     def _set_busy(self, busy: bool) -> None:
         self._is_running = busy
@@ -1743,6 +1787,7 @@ class PdfUnlockerApp(ctk.CTk):
 
     def _refresh_summary(self) -> None:
         total = len(self.rows)
+        self._refresh_open_output_button()
         if total == 0:
             self.status_label.configure(text=self.tr("status_ready"))
             return
@@ -2133,11 +2178,9 @@ class PdfUnlockerApp(ctk.CTk):
             )
 
     def _open_last_output(self) -> None:
-        if self._last_output_path and self._last_output_path.exists():
-            open_in_file_explorer(self._last_output_path, self.translator)
-            return
-        if self.custom_dir_var.get().strip():
-            open_in_file_explorer(Path(self.custom_dir_var.get().strip()), self.translator)
+        target = self._resolve_open_output_target()
+        if target is not None:
+            open_in_file_explorer(target, self.translator)
 
     def _on_close(self) -> None:
         if self._is_running:
