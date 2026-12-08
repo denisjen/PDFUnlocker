@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 # Replace with your own PayPal.Me link (e.g. "https://www.paypal.com/paypalme/YourHandle")
 # or a PayPal Hosted Donate Button URL (e.g. "https://www.paypal.com/donate/?hosted_button_id=XXXX").
-DEFAULT_PAYPAL_URL = "https://www.paypal.com/paypalme/denisjen"
+DEFAULT_PAYPAL_URL = "https://www.paypal.me/ChengHsuehChing"
 
 # Suggested voluntary amounts in USD (None = let supporter type any amount on PayPal)
 SUGGESTED_AMOUNTS_USD: tuple[int | None, ...] = (3, 5, 10, None)
