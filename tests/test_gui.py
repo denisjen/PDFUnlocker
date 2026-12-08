@@ -108,6 +108,14 @@ def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
             app.set_language("zh_TW", persist=False)
             lang_checks["back_zh_title"] = app.title()
 
+            # Open SupportDialog, switch preset amounts, verify PayPal URL updates, and close cleanly
+            dlg = app._open_support_dialog()
+            dlg._select_amount(10)
+            lang_checks["paypal_url_10"] = dlg.current_url
+            dlg._select_amount(None)
+            lang_checks["paypal_url_custom"] = dlg.current_url
+            dlg.destroy()
+
             app.word_out_mode_var.set("custom_folder")
             app._update_word_output_controls()
             app.excel_out_mode_var.set("custom_folder")
@@ -148,5 +156,7 @@ def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
     assert any("Unlock Batch" in t for t in mode_checks_en)
 
     assert "PDF 全能工具箱" in lang_checks["back_zh_title"]
+    assert lang_checks["paypal_url_10"].endswith("/10USD")
+    assert lang_checks["paypal_url_custom"].startswith("https://")
     assert app._drop_target is not None
     assert app._drop_target.is_installed is False

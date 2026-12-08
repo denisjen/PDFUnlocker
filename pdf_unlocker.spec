@@ -15,6 +15,7 @@ a = Analysis(
     ],
     hiddenimports=[
         "pdf_unlocker.cng_aes",
+        "pdf_unlocker.donation",
         "pdf_unlocker.engine",
         "pdf_unlocker.gui",
         "pdf_unlocker.i18n",

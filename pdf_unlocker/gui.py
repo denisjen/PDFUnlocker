@@ -14,6 +14,11 @@ from typing import Callable
 import customtkinter as ctk
 
 from pdf_unlocker import __version__
+from pdf_unlocker.donation import (
+    SUGGESTED_AMOUNTS_USD,
+    build_paypal_url,
+    open_paypal_donation,
+)
 from pdf_unlocker.engine import (
     PdfInspection,
     PdfLockState,
@@ -435,6 +440,235 @@ class FileQueueRow(ctk.CTkFrame):
         open_in_file_explorer(target, self._t)
 
 
+class SupportDialog(ctk.CTkToplevel):
+    """Voluntary PayPal sponsorship dialog with preset amounts and link copy."""
+
+    _AMOUNT_TR_KEYS: dict[int | None, str] = {
+        3: "support_amt_3",
+        5: "support_amt_5",
+        10: "support_amt_10",
+        None: "support_amt_custom",
+    }
+
+    def __init__(self, master: PdfUnlockerApp, translator: Translator) -> None:
+        super().__init__(master)
+        self._t = translator
+        self._selected_amount: int | None = 5
+        self._amount_buttons: dict[int | None, ctk.CTkButton] = {}
+
+        self.title(self._t.tr("support_title"))
+        self.resizable(False, False)
+        self.transient(master)
+
+        width, height = 520, 420
+        self.geometry(f"{width}x{height}")
+        self._center_over_master(master, width, height)
+
+        self._build_ui()
+        self._select_amount(5)
+        self.after(50, self._focus_dialog)
+
+    def _center_over_master(self, master: ctk.CTk, width: int, height: int) -> None:
+        try:
+            master.update_idletasks()
+            mx = master.winfo_rootx()
+            my = master.winfo_rooty()
+            mw = master.winfo_width()
+            mh = master.winfo_height()
+            pos_x = max(0, mx + (mw - width) // 2)
+            pos_y = max(0, my + (mh - height) // 2)
+            self.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _focus_dialog(self) -> None:
+        try:
+            self.lift()
+            self.focus_force()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _build_ui(self) -> None:
+        card = ctk.CTkFrame(self, corner_radius=14, fg_color=("#FFFFFF", "#181C24"))
+        card.pack(fill="both", expand=True, padx=18, pady=18)
+        card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            card,
+            text=self._t.tr("support_heading"),
+            font=ctk.CTkFont(family=UI_FONT, size=18, weight="bold"),
+            anchor="w",
+        ).grid(row=0, column=0, padx=20, pady=(18, 8), sticky="ew")
+
+        ctk.CTkLabel(
+            card,
+            text=self._t.tr("support_body"),
+            font=ctk.CTkFont(family=UI_FONT, size=12),
+            text_color=("#475569", "#CBD5E1"),
+            anchor="w",
+            justify="left",
+            wraplength=440,
+        ).grid(row=1, column=0, padx=20, pady=(0, 14), sticky="ew")
+
+        ctk.CTkLabel(
+            card,
+            text=self._t.tr("support_amount_label"),
+            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
+            anchor="w",
+        ).grid(row=2, column=0, padx=20, pady=(0, 8), sticky="ew")
+
+        amt_grid = ctk.CTkFrame(card, fg_color="transparent")
+        amt_grid.grid(row=3, column=0, padx=20, pady=(0, 12), sticky="ew")
+        for col in range(2):
+            amt_grid.grid_columnconfigure(col, weight=1)
+
+        for idx, amt in enumerate(SUGGESTED_AMOUNTS_USD):
+            tr_key = self._AMOUNT_TR_KEYS[amt]
+            btn = ctk.CTkButton(
+                amt_grid,
+                text=self._t.tr(tr_key),
+                height=36,
+                corner_radius=9,
+                border_width=1,
+                font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
+                command=lambda a=amt: self._select_amount(a),
+            )
+            btn.grid(
+                row=idx // 2,
+                column=idx % 2,
+                padx=(0 if idx % 2 == 0 else 6, 6 if idx % 2 == 0 else 0),
+                pady=4,
+                sticky="ew",
+            )
+            self._amount_buttons[amt] = btn
+
+        # URL preview box
+        url_box = ctk.CTkFrame(card, corner_radius=8, fg_color=("#F1F5F9", "#1F242D"))
+        url_box.grid(row=4, column=0, padx=20, pady=(2, 6), sticky="ew")
+        url_box.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            url_box,
+            text=self._t.tr("support_url_label"),
+            font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold"),
+            text_color=("#64748B", "#94A3B8"),
+        ).grid(row=0, column=0, padx=(10, 4), pady=8, sticky="w")
+
+        self.url_preview_label = ctk.CTkLabel(
+            url_box,
+            text="",
+            font=ctk.CTkFont(family=UI_FONT, size=11),
+            text_color=("#1D4ED8", "#93C5FD"),
+            anchor="w",
+        )
+        self.url_preview_label.grid(row=0, column=1, padx=(0, 10), pady=8, sticky="ew")
+
+        self.feedback_label = ctk.CTkLabel(
+            card,
+            text="",
+            font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold"),
+            text_color=("#15803D", "#86EFAC"),
+            height=18,
+            anchor="w",
+        )
+        self.feedback_label.grid(row=5, column=0, padx=20, pady=(0, 8), sticky="ew")
+
+        # Action buttons row
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.grid(row=6, column=0, padx=20, pady=(2, 10), sticky="ew")
+        btn_row.grid_columnconfigure(0, weight=1)
+
+        self.paypal_btn = ctk.CTkButton(
+            btn_row,
+            text=self._t.tr("support_btn_paypal"),
+            height=40,
+            corner_radius=10,
+            fg_color=("#0070BA", "#0070BA"),
+            hover_color=("#005EA6", "#005EA6"),
+            text_color="#FFFFFF",
+            font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
+            command=self._open_paypal,
+        )
+        self.paypal_btn.grid(row=0, column=0, padx=(0, 8), sticky="ew")
+
+        self.copy_btn = ctk.CTkButton(
+            btn_row,
+            text=self._t.tr("support_btn_copy"),
+            width=110,
+            height=40,
+            corner_radius=10,
+            fg_color=("#E2E8F0", "#2A3140"),
+            hover_color=("#CBD5E1", "#384154"),
+            text_color=("#0F172A", "#F1F5F9"),
+            font=ctk.CTkFont(family=UI_FONT, size=12),
+            command=self._copy_url,
+        )
+        self.copy_btn.grid(row=0, column=1, padx=(0, 8))
+
+        self.close_btn = ctk.CTkButton(
+            btn_row,
+            text=self._t.tr("support_btn_close"),
+            width=92,
+            height=40,
+            corner_radius=10,
+            fg_color="transparent",
+            border_width=1,
+            border_color=("#CBD5E1", "#334155"),
+            text_color=("#475569", "#CBD5E1"),
+            hover_color=("#F1F5F9", "#262D3B"),
+            font=ctk.CTkFont(family=UI_FONT, size=12),
+            command=self.destroy,
+        )
+        self.close_btn.grid(row=0, column=2)
+
+        ctk.CTkLabel(
+            card,
+            text=self._t.tr("support_footer_note"),
+            font=ctk.CTkFont(family=UI_FONT, size=10),
+            text_color=("#64748B", "#94A3B8"),
+            anchor="w",
+            justify="left",
+            wraplength=440,
+        ).grid(row=7, column=0, padx=20, pady=(0, 14), sticky="ew")
+
+    @property
+    def current_url(self) -> str:
+        return build_paypal_url(amount_usd=self._selected_amount)
+
+    def _select_amount(self, amount: int | None) -> None:
+        self._selected_amount = amount
+        for amt, btn in self._amount_buttons.items():
+            if amt == amount:
+                btn.configure(
+                    fg_color=("#DBEAFE", "#172E4D"),
+                    hover_color=("#BFDBFE", "#1E3A5F"),
+                    border_color=("#2563EB", "#60A5FA"),
+                    text_color=("#1D4ED8", "#93C5FD"),
+                )
+            else:
+                btn.configure(
+                    fg_color=("#F8FAFC", "#1F242D"),
+                    hover_color=("#E2E8F0", "#2A3140"),
+                    border_color=("#CBD5E1", "#334155"),
+                    text_color=("#334155", "#CBD5E1"),
+                )
+        self.url_preview_label.configure(text=self.current_url)
+        self.feedback_label.configure(text="")
+
+    def _open_paypal(self) -> None:
+        open_paypal_donation(amount_usd=self._selected_amount)
+
+    def _copy_url(self) -> None:
+        url = self.current_url
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(url)
+            self.update()
+            self.feedback_label.configure(text=self._t.tr("support_copied"))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class PdfUnlockerApp(ctk.CTk):
     """Main desktop window for batch PDF password removal and Office conversions."""
 
@@ -476,6 +710,7 @@ class PdfUnlockerApp(ctk.CTk):
         self._worker_row_map: dict[Path, FileQueueRow] = {}
         self._worker_output_dir: Path | None = None
         self._worker_mode: str = MODE_UNLOCK
+        self._support_dialog: SupportDialog | None = None
 
         self._build_ui()
         self._apply_language()
@@ -577,6 +812,22 @@ class PdfUnlockerApp(ctk.CTk):
 
         header_controls = ctk.CTkFrame(header, fg_color="transparent")
         header_controls.grid(row=0, column=1, sticky="e")
+
+        self.support_btn = ctk.CTkButton(
+            header_controls,
+            text="",
+            width=108,
+            height=32,
+            corner_radius=8,
+            fg_color=("#FEF3C7", "#423315"),
+            hover_color=("#FDE68A", "#5A441C"),
+            border_width=1,
+            border_color=("#F59E0B", "#92400E"),
+            text_color=("#92400E", "#FCD34D"),
+            font=ctk.CTkFont(family=UI_FONT, size=12, weight="bold"),
+            command=self._open_support_dialog,
+        )
+        self.support_btn.pack(side="left", padx=(0, 10))
 
         self.lang_var = ctk.StringVar(value=self.translator.language_label)
         self.lang_menu = ctk.CTkOptionMenu(
@@ -1307,6 +1558,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.pill_offline_label.configure(text=self.tr("pill_offline"))
         self.pill_dnd_label.configure(text=self.tr("pill_dnd"))
         self.header_subtitle_label.configure(text=self.tr("header_subtitle"))
+        self.support_btn.configure(text=self.tr("btn_support"))
 
         # Theme & 4-Mode Segmented Buttons
         self.theme_switch.configure(values=[self.tr(THEME_TR_KEYS[k]) for k in THEME_ORDER])
@@ -2176,6 +2428,14 @@ class PdfUnlockerApp(ctk.CTk):
                 self.tr("dlg_convert_done_title", format_name=format_name),
                 self.tr("dlg_convert_done_body", summary=summary_text, ext=ext_label),
             )
+
+    def _open_support_dialog(self) -> SupportDialog:
+        if self._support_dialog is not None and self._support_dialog.winfo_exists():
+            self._support_dialog.lift()
+            self._support_dialog.focus_force()
+            return self._support_dialog
+        self._support_dialog = SupportDialog(self, self.translator)
+        return self._support_dialog
 
     def _open_last_output(self) -> None:
         target = self._resolve_open_output_target()

@@ -1,6 +1,6 @@
 [project]
 name = "pdf-unlocker"
-version = "1.4.0"
+version = "1.5.0"
 description = "Local batch PDF password remover and PDF-to-Word/Excel/PPT converter"
 requires-python = ">=3.11"
 dependencies = [

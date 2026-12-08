@@ -16,6 +16,12 @@ A **100% local, offline** Windows desktop application for **batch PDF password/r
   - **高保真原排版（Exact Visual Layout，預設）**：透過 Windows 11 原生 `Windows.Data.Pdf` 引擎 100% 像素級還原原始版面、圖表、表格與中文字型，自動配合原 PDF 頁面比例。
   - **座標還原可編輯版面（Editable Positioned）**：依 PDF 原始 `(X, Y)` 座標與字級建立可編輯文字框並匯出圖片。
 - **📥 原生滑鼠拖放（Native Drag & Drop）**：直接拖放多個 PDF 或整個資料夾進視窗；加密 PDF 亦可直接帶密碼轉換成 Word／Excel／PPT。
+- **☕ 自願贊助支持（Voluntary PayPal Support）**：所有功能保持 100% 免費，視窗右上角提供「☕ 贊助支持」按鈕，可選擇建議金額（`$3` / `$5` / `$10` / 自訂）或一鍵複製連結，透過官方瀏覽器前往 PayPal 贊助開發者。
+
+### 設定您自己的 PayPal 收款連結
+修改 `pdf_unlocker/donation.py` 中的 `DEFAULT_PAYPAL_URL`：
+- PayPal.Me 連結（支援自動帶入建議金額）：`https://www.paypal.com/paypalme/你的帳號`
+- 或 PayPal Donate 按鈕網址：`https://www.paypal.com/donate/?hosted_button_id=你的按鈕ID`
 
 ---
 
