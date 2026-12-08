@@ -82,6 +82,16 @@ def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
             lang_checks["zh_badge"] = app.rows[0].badge_label.cget("text")
             lang_checks["zh_title"] = app.title()
 
+            # Switch live to Simplified Chinese
+            app.set_language("zh_CN", persist=False)
+            lang_checks["zh_cn_badge"] = app.rows[0].badge_label.cget("text")
+            lang_checks["zh_cn_btn"] = app.add_files_btn.cget("text")
+
+            # Switch live to Japanese
+            app.set_language("ja", persist=False)
+            lang_checks["ja_title"] = app.title()
+            lang_checks["ja_badge"] = app.rows[0].badge_label.cget("text")
+
             # Switch live to English and verify all elements + row badge update
             app.set_language("en", persist=False)
             lang_checks["en_badge"] = app.rows[0].badge_label.cget("text")
@@ -117,6 +127,12 @@ def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
 
     assert "PDF 全能工具箱" in lang_checks["zh_title"]
     assert "需開啟密碼" in lang_checks["zh_badge"]
+
+    assert "需打开密码" in lang_checks["zh_cn_badge"]
+    assert "添加 PDF 文件" in lang_checks["zh_cn_btn"]
+
+    assert "PDF ツールボックス" in lang_checks["ja_title"]
+    assert "パスワード必要" in lang_checks["ja_badge"]
 
     assert "PDF Toolbox" in lang_checks["en_title"]
     assert "Password Needed" in lang_checks["en_badge"]

@@ -1,14 +1,14 @@
 # 🧰 PDF 全能工具箱 / PDF Toolbox
 
-**繁體中文** | **English** — 一款 **100% 本機離線執行** 的 Windows 桌面應用程式，整合 **批次移除 PDF 密碼／權限鎖定** 以及 **批次轉換為 Word（`.docx`）、Excel（`.xlsx`）、PowerPoint（`.pptx`）** 四大功能，內建 **繁體中文／English 即時切換**（免重啟並自動記憶語系）與原生滑鼠拖放。
+**繁體中文** | **简体中文** | **English** | **日本語** — 一款 **100% 本機離線執行** 的 Windows 桌面應用程式，整合 **批次移除 PDF 密碼／權限鎖定** 以及 **批次轉換為 Word（`.docx`）、Excel（`.xlsx`）、PowerPoint（`.pptx`）** 四大功能，內建 **繁體中文／简体中文／English／日本語 即時切換**（免重啟並自動記憶語系）與原生滑鼠拖放。
 
-A **100% local, offline** Windows desktop application for **batch PDF password/restriction removal** and **batch PDF conversion to Word (`.docx`), Excel (`.xlsx`), and PowerPoint (`.pptx`)**, featuring **live Traditional Chinese / English switching** and native Windows Drag & Drop.
+A **100% local, offline** Windows desktop application for **batch PDF password/restriction removal** and **batch PDF conversion to Word (`.docx`), Excel (`.xlsx`), and PowerPoint (`.pptx`)**, featuring **live Traditional Chinese / Simplified Chinese / English / Japanese switching** and native Windows Drag & Drop.
 
 ---
 
 ## ✨ 主要功能 / Key Features
 
-- **🌐 多語言即時切換（Multi-language UI）**：視窗右上角隨時在 **繁體中文** 與 **English** 之間免重啟即時切換，並自動保存偏好於 `~/.pdf_toolbox_config.json`（擴充新語系只需在 `pdf_unlocker/i18n.py` 新增辭典即可）。
+- **🌐 多語言即時切換（Multi-language UI）**：視窗右上角隨時在 **繁體中文**、**简体中文**、**English** 與 **日本語** 之間免重啟即時切換，並自動偵測系統語系及保存偏好於 `~/.pdf_toolbox_config.json`。
 - **🔓 移除密碼（Unlock PDF）**：批次移除已知開啟密碼與禁止列印／複製／編輯權限鎖定（RC4-40／RC4-128／AES-128／AES-256），內建 Windows 原生 CNG (`bcrypt.dll`) 硬體加速 AES 解密。
 - **📝 轉 Word（`.docx`）**：雙引擎支援——優先使用本機 **Microsoft Word 高保真排版引擎**，並內建**純 Python 離線引擎**（免裝 Word，擷取標題、內嵌圖片與分頁）。
 - **📊 轉 Excel（`.xlsx`）**：依 PDF 文字座標自動對齊欄位與辨識數值（保留前導零如 `00123`），支援「每頁一個工作表」或「合併至單一工作表」。

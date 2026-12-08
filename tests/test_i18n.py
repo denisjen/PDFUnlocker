@@ -25,7 +25,7 @@ def _extract_placeholders(template: str) -> set[str]:
 
 def test_all_languages_have_identical_keys_and_placeholders() -> None:
     assert set(SUPPORTED_LANGUAGES.keys()) == set(TRANSLATIONS.keys())
-    assert "zh_TW" in TRANSLATIONS and "en" in TRANSLATIONS
+    assert {"zh_TW", "zh_CN", "en", "ja"}.issubset(TRANSLATIONS.keys())
 
     base_keys = set(TRANSLATIONS["zh_TW"].keys())
     for lang, catalog in TRANSLATIONS.items():
@@ -43,7 +43,19 @@ def test_translator_switching_and_formatting() -> None:
     assert "PDF 全能工具箱" in t.tr("header_title")
     assert t.tr("row_pages", count=5) == "5 頁"
 
-    # Switch by display label
+    # Switch to Simplified Chinese by display label
+    assert t.set_language("简体中文", persist=False) is True
+    assert t.language == "zh_CN"
+    assert t.tr("btn_add_files") == "＋ 添加 PDF 文件"
+    assert t.tr("row_pages", count=5) == "5 页"
+
+    # Switch to Japanese by display label
+    assert t.set_language("日本語", persist=False) is True
+    assert t.language == "ja"
+    assert t.tr("header_title") == "🧰 PDF ツールボックス"
+    assert t.tr("row_pages", count=5) == "5 ページ"
+
+    # Switch to English by display label
     assert t.set_language("English", persist=False) is True
     assert t.language == "en"
     assert t.tr("header_title") == "🧰 PDF Toolbox"
@@ -60,8 +72,6 @@ def test_translator_switching_and_formatting() -> None:
 
 def test_language_preference_persistence(tmp_path: Path) -> None:
     cfg = tmp_path / "prefs.json"
-    save_language_preference("en", config_path=cfg)
-    assert load_saved_language(config_path=cfg) == "en"
-
-    save_language_preference("zh_TW", config_path=cfg)
-    assert load_saved_language(config_path=cfg) == "zh_TW"
+    for lang in ("en", "zh_CN", "ja", "zh_TW"):
+        save_language_preference(lang, config_path=cfg)
+        assert load_saved_language(config_path=cfg) == lang
