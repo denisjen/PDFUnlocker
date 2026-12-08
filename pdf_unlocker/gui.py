@@ -1,4 +1,4 @@
-"""Modern CustomTkinter desktop GUI for batch PDF password removal and PDF-to-Word conversion."""
+"""Modern CustomTkinter desktop GUI for batch PDF unlocking and Office conversions."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import sys
 import threading
 from pathlib import Path
 from tkinter import filedialog, messagebox
+from typing import Callable
 
 import customtkinter as ctk
 
@@ -25,6 +26,7 @@ from pdf_unlocker.engine import (
     inspect_pdf,
     unlock_batch,
 )
+from pdf_unlocker.i18n import SUPPORTED_LANGUAGES, Translator
 from pdf_unlocker.office_converters import (
     ExcelSheetMode,
     PptLayoutMode,
@@ -44,51 +46,85 @@ from pdf_unlocker.word_converter import (
 
 UI_FONT = "Microsoft JhengHei UI"
 
-MODE_UNLOCK = "🔓 移除密碼"
-MODE_TO_WORD = "📝 轉 Word (.docx)"
-MODE_TO_EXCEL = "📊 轉 Excel (.xlsx)"
-MODE_TO_PPT = "📽️ 轉 PPT (.pptx)"
+# Language-independent internal mode identifiers
+MODE_UNLOCK = "unlock"
+MODE_TO_WORD = "to_word"
+MODE_TO_EXCEL = "to_excel"
+MODE_TO_PPT = "to_ppt"
 
-WORD_ENGINE_LABELS = {
-    "自動（優先 Word 高保真）": ConvertEngine.AUTO,
-    "Microsoft Word 高保真排版": ConvertEngine.MSWORD,
-    "內建極速離線引擎（免開 Word）": ConvertEngine.BUILTIN,
+MODE_ORDER: tuple[str, ...] = (MODE_UNLOCK, MODE_TO_WORD, MODE_TO_EXCEL, MODE_TO_PPT)
+MODE_TR_KEYS: dict[str, str] = {
+    MODE_UNLOCK: "mode_unlock",
+    MODE_TO_WORD: "mode_to_word",
+    MODE_TO_EXCEL: "mode_to_excel",
+    MODE_TO_PPT: "mode_to_ppt",
 }
 
-EXCEL_SHEET_LABELS = {
-    "每頁一個工作表": ExcelSheetMode.PER_PAGE,
-    "合併至單一工作表": ExcelSheetMode.SINGLE_SHEET,
+THEME_ORDER: tuple[str, ...] = ("dark", "light", "system")
+THEME_TR_KEYS: dict[str, str] = {
+    "dark": "theme_dark",
+    "light": "theme_light",
+    "system": "theme_system",
 }
 
-PPT_LAYOUT_LABELS = {
-    "高保真原排版（100% 還原）": PptLayoutMode.VISUAL_EXACT,
-    "座標還原可編輯版面": PptLayoutMode.EDITABLE_POSITIONED,
+WORD_ENGINE_ORDER: tuple[ConvertEngine, ...] = (
+    ConvertEngine.AUTO,
+    ConvertEngine.MSWORD,
+    ConvertEngine.BUILTIN,
+)
+WORD_ENGINE_TR_KEYS: dict[ConvertEngine, str] = {
+    ConvertEngine.AUTO: "word_engine_auto",
+    ConvertEngine.MSWORD: "word_engine_msword",
+    ConvertEngine.BUILTIN: "word_engine_builtin",
 }
 
-PPT_RATIO_LABELS = {
-    "依原 PDF 比例": SlideAspectRatio.AUTO,
-    "寬螢幕 16:9": SlideAspectRatio.WIDESCREEN_16_9,
-    "標準 4:3": SlideAspectRatio.STANDARD_4_3,
+EXCEL_SHEET_ORDER: tuple[ExcelSheetMode, ...] = (
+    ExcelSheetMode.PER_PAGE,
+    ExcelSheetMode.SINGLE_SHEET,
+)
+EXCEL_SHEET_TR_KEYS: dict[ExcelSheetMode, str] = {
+    ExcelSheetMode.PER_PAGE: "excel_sheet_per_page",
+    ExcelSheetMode.SINGLE_SHEET: "excel_sheet_single",
 }
 
-STATUS_STYLES: dict[str, tuple[str, tuple[str, str], tuple[str, str]]] = {
-    # key -> (label_text, fg_color(light, dark), text_color(light, dark))
-    "unlocked": ("🔓 無密碼", ("#E5E7EB", "#2B303A"), ("#374151", "#CBD5E1")),
-    "owner_locked": ("🛡️ 僅權限鎖定", ("#FEF3C7", "#423315"), ("#92400E", "#FCD34D")),
-    "user_locked": ("🔒 需開啟密碼", ("#DBEAFE", "#172E4D"), ("#1E40AF", "#93C5FD")),
-    "invalid": ("⚠️ 無法讀取", ("#FEE2E2", "#471D22"), ("#991B1B", "#FCA5A5")),
-    "processing": ("⏳ 處理中...", ("#E0E7FF", "#232952"), ("#3730A3", "#A5B4FC")),
-    "success": ("✅ 解鎖成功", ("#DCFCE7", "#143B27"), ("#166534", "#86EFAC")),
-    "converted": ("✅ 轉換成功", ("#DCFCE7", "#143B27"), ("#166534", "#86EFAC")),
-    "already_unlocked": ("⏭️ 已略過", ("#F3F4F6", "#2B303A"), ("#4B5563", "#9CA3AF")),
-    "wrong_password": ("❌ 密碼錯誤", ("#FEE2E2", "#471D22"), ("#991B1B", "#FCA5A5")),
-    "needs_password": ("🔑 請輸入密碼", ("#FFEDD5", "#4A2B13"), ("#9A3412", "#FDBA74")),
-    "error": ("❌ 處理失敗", ("#FEE2E2", "#471D22"), ("#991B1B", "#FCA5A5")),
-    "cancelled": ("⏹ 已取消", ("#F3F4F6", "#2B303A"), ("#6B7280", "#9CA3AF")),
+PPT_LAYOUT_ORDER: tuple[PptLayoutMode, ...] = (
+    PptLayoutMode.VISUAL_EXACT,
+    PptLayoutMode.EDITABLE_POSITIONED,
+)
+PPT_LAYOUT_TR_KEYS: dict[PptLayoutMode, str] = {
+    PptLayoutMode.VISUAL_EXACT: "ppt_layout_visual",
+    PptLayoutMode.EDITABLE_POSITIONED: "ppt_layout_editable",
+}
+
+PPT_RATIO_ORDER: tuple[SlideAspectRatio, ...] = (
+    SlideAspectRatio.AUTO,
+    SlideAspectRatio.WIDESCREEN_16_9,
+    SlideAspectRatio.STANDARD_4_3,
+)
+PPT_RATIO_TR_KEYS: dict[SlideAspectRatio, str] = {
+    SlideAspectRatio.AUTO: "ppt_ratio_auto",
+    SlideAspectRatio.WIDESCREEN_16_9: "ppt_ratio_16_9",
+    SlideAspectRatio.STANDARD_4_3: "ppt_ratio_4_3",
+}
+
+# Badge visual palette: style_key -> (tr_key, fg_color(light, dark), text_color(light, dark))
+BADGE_STYLES: dict[str, tuple[str, tuple[str, str], tuple[str, str]]] = {
+    "unlocked": ("badge_unlocked", ("#E5E7EB", "#2B303A"), ("#374151", "#CBD5E1")),
+    "owner_locked": ("badge_owner_locked", ("#FEF3C7", "#423315"), ("#92400E", "#FCD34D")),
+    "user_locked": ("badge_user_locked", ("#DBEAFE", "#172E4D"), ("#1E40AF", "#93C5FD")),
+    "invalid": ("badge_invalid", ("#FEE2E2", "#471D22"), ("#991B1B", "#FCA5A5")),
+    "processing": ("badge_processing", ("#E0E7FF", "#232952"), ("#3730A3", "#A5B4FC")),
+    "success": ("badge_success", ("#DCFCE7", "#143B27"), ("#166534", "#86EFAC")),
+    "converted": ("badge_converted", ("#DCFCE7", "#143B27"), ("#166534", "#86EFAC")),
+    "already_unlocked": ("badge_already_unlocked", ("#F3F4F6", "#2B303A"), ("#4B5563", "#9CA3AF")),
+    "wrong_password": ("badge_wrong_password", ("#FEE2E2", "#471D22"), ("#991B1B", "#FCA5A5")),
+    "needs_password": ("badge_needs_password", ("#FFEDD5", "#4A2B13"), ("#9A3412", "#FDBA74")),
+    "error": ("badge_error", ("#FEE2E2", "#471D22"), ("#991B1B", "#FCA5A5")),
+    "cancelled": ("badge_cancelled", ("#F3F4F6", "#2B303A"), ("#6B7280", "#9CA3AF")),
 }
 
 
-def open_in_file_explorer(target_path: Path) -> None:
+def open_in_file_explorer(target_path: Path, translator: Translator | None = None) -> None:
     """Open Windows Explorer and select a file, or open a directory."""
     try:
         resolved = target_path.resolve()
@@ -103,7 +139,47 @@ def open_in_file_explorer(target_path: Path) -> None:
             folder = resolved.parent if resolved.is_file() else resolved
             subprocess.Popen(["xdg-open", str(folder)])
     except Exception as exc:  # noqa: BLE001
-        messagebox.showerror("無法開啟資料夾", f"開啟路徑失敗：\n{exc}")
+        t = translator or Translator()
+        messagebox.showerror(
+            t.tr("dlg_open_folder_err_title"),
+            t.tr("dlg_open_folder_err_body", error=exc),
+        )
+
+
+def _localize_unlock_message(t: Translator, result: UnlockResult) -> str:
+    if result.status == UnlockStatus.SUCCESS:
+        return t.tr("msg_unlock_success", pages=result.pages_written)
+    if result.status == UnlockStatus.ALREADY_UNLOCKED:
+        return t.tr("msg_unlock_already")
+    if result.status == UnlockStatus.WRONG_PASSWORD:
+        return t.tr("msg_unlock_wrong_pw")
+    if result.status == UnlockStatus.NEEDS_PASSWORD:
+        return t.tr("msg_unlock_needs_pw")
+    if result.status == UnlockStatus.CANCELLED:
+        return t.tr("msg_unlock_cancelled")
+    return result.message
+
+
+def _localize_convert_message(t: Translator, result: ConvertResult, target_mode: str) -> str:
+    if result.status == ConvertStatus.SUCCESS:
+        if target_mode == MODE_TO_WORD:
+            key = "msg_convert_word_msword" if result.engine_used == "msword" else "msg_convert_word_builtin"
+            return t.tr(key, pages=result.pages_converted)
+        if target_mode == MODE_TO_EXCEL:
+            return t.tr("msg_convert_excel", pages=result.pages_converted)
+        key = (
+            "msg_convert_ppt_visual"
+            if result.engine_used == "winrt_visual_pptx"
+            else "msg_convert_ppt_editable"
+        )
+        return t.tr(key, pages=result.pages_converted)
+    if result.status == ConvertStatus.WRONG_PASSWORD:
+        return t.tr("msg_convert_wrong_pw")
+    if result.status == ConvertStatus.NEEDS_PASSWORD:
+        return t.tr("msg_convert_needs_pw")
+    if result.status == ConvertStatus.CANCELLED:
+        return t.tr("msg_convert_cancelled")
+    return result.message
 
 
 class FileQueueRow(ctk.CTkFrame):
@@ -113,9 +189,10 @@ class FileQueueRow(ctk.CTkFrame):
         self,
         master: ctk.CTkBaseClass,
         inspection: PdfInspection,
+        translator: Translator,
         show_password: bool,
-        on_remove: callable,
-        on_toggle: callable,
+        on_remove: Callable[[FileQueueRow], None],
+        on_toggle: Callable[[], None],
     ) -> None:
         super().__init__(
             master,
@@ -124,10 +201,15 @@ class FileQueueRow(ctk.CTkFrame):
             border_width=1,
             border_color=("#E2E8F0", "#2E3543"),
         )
+        self._t = translator
         self.inspection = inspection
         self.source_path = inspection.path
         self.output_path: Path | None = None
         self.last_status: UnlockStatus | ConvertStatus | None = None
+        self._last_result: UnlockResult | ConvertResult | None = None
+        self._last_mode: str = MODE_UNLOCK
+        self._badge_key: str = inspection.state.value
+        self._processing_msg_key: tuple[str, dict] | None = None
         self._on_remove = on_remove
         self._on_toggle = on_toggle
 
@@ -163,7 +245,7 @@ class FileQueueRow(ctk.CTkFrame):
 
         self.detail_label = ctk.CTkLabel(
             info_frame,
-            text=self._build_detail_text(),
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=11),
             text_color=("#64748B", "#94A3B8"),
             anchor="w",
@@ -177,7 +259,7 @@ class FileQueueRow(ctk.CTkFrame):
             self.badge_frame,
             text="",
             font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold"),
-            width=116,
+            width=128,
         )
         self.badge_label.pack(padx=8, pady=4)
 
@@ -186,7 +268,7 @@ class FileQueueRow(ctk.CTkFrame):
         self.password_entry = ctk.CTkEntry(
             self,
             textvariable=self.password_var,
-            placeholder_text="使用共用密碼",
+            placeholder_text=self._t.tr("row_pw_global"),
             show="" if show_password else "•",
             width=165,
             height=30,
@@ -234,7 +316,7 @@ class FileQueueRow(ctk.CTkFrame):
             parent_str = "..." + parent_str[-45:]
         parts = [format_file_size(self.inspection.file_size)]
         if self.inspection.page_count is not None:
-            parts.append(f"{self.inspection.page_count} 頁")
+            parts.append(self._t.tr("row_pages", count=self.inspection.page_count))
         parts.append(parent_str)
         base = "  •  ".join(parts)
         if extra_message:
@@ -244,46 +326,91 @@ class FileQueueRow(ctk.CTkFrame):
         return base
 
     def _set_badge(self, style_key: str) -> None:
-        text, fg_color, text_color = STATUS_STYLES[style_key]
+        self._badge_key = style_key
+        tr_key, fg_color, text_color = BADGE_STYLES[style_key]
         self.badge_frame.configure(fg_color=fg_color)
-        self.badge_label.configure(text=text, text_color=text_color)
+        self.badge_label.configure(text=self._t.tr(tr_key), text_color=text_color)
+
+    def _refresh_password_placeholder(self) -> None:
+        prev_state = self.password_entry.cget("state")
+        if self.inspection.state == PdfLockState.USER_LOCKED:
+            ph = self._t.tr("row_pw_global")
+            target_state = "normal" if prev_state != "disabled" else "disabled"
+        elif self.inspection.state == PdfLockState.OWNER_LOCKED:
+            ph = self._t.tr("row_pw_optional")
+            target_state = "normal" if prev_state != "disabled" else "disabled"
+        else:
+            ph = self._t.tr("row_pw_none")
+            target_state = "disabled"
+        self.password_entry.configure(state="normal", placeholder_text=ph)
+        self.password_entry.configure(state=target_state)
 
     def apply_inspection(self, inspection: PdfInspection) -> None:
         self.inspection = inspection
         self.last_status = None
+        self._last_result = None
+        self._processing_msg_key = None
         self.output_path = None
         self._set_badge(inspection.state.value)
         self.detail_label.configure(text=self._build_detail_text())
 
         if inspection.state == PdfLockState.USER_LOCKED:
-            self.password_entry.configure(state="normal", placeholder_text="使用共用密碼")
+            self.password_entry.configure(state="normal", placeholder_text=self._t.tr("row_pw_global"))
         elif inspection.state == PdfLockState.OWNER_LOCKED:
-            self.password_entry.configure(state="normal", placeholder_text="免填密碼（可選）")
+            self.password_entry.configure(state="normal", placeholder_text=self._t.tr("row_pw_optional"))
         else:
-            self.password_entry.configure(state="disabled", placeholder_text="不需密碼")
+            self.password_entry.configure(state="disabled", placeholder_text=self._t.tr("row_pw_none"))
 
-    def set_processing(self, message: str = "正在移除密碼與加密限制...") -> None:
+    def set_processing(self, msg_key: str = "row_processing_unlock", **kwargs) -> None:
+        self._last_result = None
+        self._processing_msg_key = (msg_key, kwargs)
         self._set_badge("processing")
-        self.detail_label.configure(text=self._build_detail_text(message))
+        self.detail_label.configure(text=self._build_detail_text(self._t.tr(msg_key, **kwargs)))
 
     def apply_result(self, result: UnlockResult) -> None:
         self.last_status = result.status
+        self._last_result = result
+        self._last_mode = MODE_UNLOCK
+        self._processing_msg_key = None
         self.output_path = result.output_path
         self._set_badge(result.status.value)
-        extra = result.message
+        extra = _localize_unlock_message(self._t, result)
         if result.output_path is not None:
-            extra = f"{result.message} → {result.output_path.name}"
+            extra = f"{extra} → {result.output_path.name}"
         self.detail_label.configure(text=self._build_detail_text(extra))
 
-    def apply_convert_result(self, result: ConvertResult) -> None:
+    def apply_convert_result(self, result: ConvertResult, target_mode: str = MODE_TO_WORD) -> None:
         self.last_status = result.status
+        self._last_result = result
+        self._last_mode = target_mode
+        self._processing_msg_key = None
         self.output_path = result.output_path
         style_key = "converted" if result.status == ConvertStatus.SUCCESS else result.status.value
         self._set_badge(style_key)
-        extra = result.message
+        extra = _localize_convert_message(self._t, result, target_mode)
         if result.output_path is not None:
-            extra = f"{result.message} → {result.output_path.name}"
+            extra = f"{extra} → {result.output_path.name}"
         self.detail_label.configure(text=self._build_detail_text(extra))
+
+    def refresh_language(self) -> None:
+        """Re-render all localized labels on this row after a language switch."""
+        self._set_badge(self._badge_key)
+        self._refresh_password_placeholder()
+        if isinstance(self._last_result, ConvertResult):
+            extra = _localize_convert_message(self._t, self._last_result, self._last_mode)
+            if self._last_result.output_path is not None:
+                extra = f"{extra} → {self._last_result.output_path.name}"
+            self.detail_label.configure(text=self._build_detail_text(extra))
+        elif isinstance(self._last_result, UnlockResult):
+            extra = _localize_unlock_message(self._t, self._last_result)
+            if self._last_result.output_path is not None:
+                extra = f"{extra} → {self._last_result.output_path.name}"
+            self.detail_label.configure(text=self._build_detail_text(extra))
+        elif self._processing_msg_key is not None:
+            key, kwargs = self._processing_msg_key
+            self.detail_label.configure(text=self._build_detail_text(self._t.tr(key, **kwargs)))
+        else:
+            self.detail_label.configure(text=self._build_detail_text())
 
     def set_password_visible(self, visible: bool) -> None:
         self.password_entry.configure(show="" if visible else "•")
@@ -302,23 +429,39 @@ class FileQueueRow(ctk.CTkFrame):
 
     def _open_location(self) -> None:
         target = self.output_path if (self.output_path and self.output_path.exists()) else self.source_path
-        open_in_file_explorer(target)
+        open_in_file_explorer(target, self._t)
 
 
 class PdfUnlockerApp(ctk.CTk):
-    """Main desktop window for batch PDF password removal."""
+    """Main desktop window for batch PDF password removal and Office conversions."""
 
-    def __init__(self, initial_paths: list[Path] | None = None) -> None:
+    def __init__(
+        self,
+        initial_paths: list[Path] | None = None,
+        language: str | None = None,
+    ) -> None:
         super().__init__()
+
+        self.translator = Translator(language=language)
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        self.title(f"PDF 全能工具箱（解鎖 ＆ 轉 Word／Excel／PPT）  v{__version__}")
-        self.geometry("1060x800")
-        self.minsize(900, 680)
-        self._center_window(1060, 800)
+        self.geometry("1080x800")
+        self.minsize(920, 680)
+        self._center_window(1080, 800)
         self._apply_window_icon()
+
+        # Language-independent internal state
+        self._active_mode: str = MODE_UNLOCK
+        self._theme_mode: str = "dark"
+        self._msword_detected = is_msword_available()
+        self._word_engine: ConvertEngine = (
+            ConvertEngine.AUTO if self._msword_detected else ConvertEngine.BUILTIN
+        )
+        self._excel_sheet_mode: ExcelSheetMode = ExcelSheetMode.PER_PAGE
+        self._ppt_layout_mode: PptLayoutMode = PptLayoutMode.VISUAL_EXACT
+        self._ppt_ratio: SlideAspectRatio = SlideAspectRatio.AUTO
 
         self.rows: list[FileQueueRow] = []
         self._path_index: set[Path] = set()
@@ -330,15 +473,17 @@ class PdfUnlockerApp(ctk.CTk):
         self._worker_row_map: dict[Path, FileQueueRow] = {}
         self._worker_output_dir: Path | None = None
         self._worker_mode: str = MODE_UNLOCK
-        self._msword_detected = is_msword_available()
 
         self._build_ui()
-        self._refresh_summary()
+        self._apply_language()
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._setup_drag_drop)
         if initial_paths:
             self.after(150, lambda p=initial_paths: self._handle_dropped_paths(p))
+
+    def tr(self, key: str, **kwargs) -> str:
+        return self.translator.tr(key, **kwargs)
 
     def _apply_window_icon(self) -> None:
         """Set window icon from bundled or local assets/app.ico when available."""
@@ -384,11 +529,12 @@ class PdfUnlockerApp(ctk.CTk):
         title_row = ctk.CTkFrame(title_box, fg_color="transparent")
         title_row.pack(anchor="w")
 
-        ctk.CTkLabel(
+        self.header_title_label = ctk.CTkLabel(
             title_row,
-            text="🧰 PDF 全能工具箱",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=22, weight="bold"),
-        ).pack(side="left")
+        )
+        self.header_title_label.pack(side="left")
 
         pill = ctk.CTkFrame(
             title_row,
@@ -396,12 +542,13 @@ class PdfUnlockerApp(ctk.CTk):
             fg_color=("#DCFCE7", "#143B27"),
         )
         pill.pack(side="left", padx=(10, 0), pady=2)
-        ctk.CTkLabel(
+        self.pill_offline_label = ctk.CTkLabel(
             pill,
-            text="100% 本機離線處理",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold"),
             text_color=("#166534", "#86EFAC"),
-        ).pack(padx=10, pady=2)
+        )
+        self.pill_offline_label.pack(padx=10, pady=2)
 
         dnd_pill = ctk.CTkFrame(
             title_row,
@@ -409,30 +556,51 @@ class PdfUnlockerApp(ctk.CTk):
             fg_color=("#DBEAFE", "#172E4D"),
         )
         dnd_pill.pack(side="left", padx=(8, 0), pady=2)
-        ctk.CTkLabel(
+        self.pill_dnd_label = ctk.CTkLabel(
             dnd_pill,
-            text="📥 支援滑鼠拖放",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=11, weight="bold"),
             text_color=("#1E40AF", "#93C5FD"),
-        ).pack(padx=10, pady=2)
+        )
+        self.pill_dnd_label.pack(padx=10, pady=2)
 
-        ctk.CTkLabel(
+        self.header_subtitle_label = ctk.CTkLabel(
             title_box,
-            text="批次移除 PDF 密碼與權限鎖定，並支援批次轉換為 Word (.docx)、Excel (.xlsx) 與 PowerPoint (.pptx)",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=12),
             text_color=("#64748B", "#94A3B8"),
-        ).pack(anchor="w", pady=(2, 0))
+        )
+        self.header_subtitle_label.pack(anchor="w", pady=(2, 0))
+
+        header_controls = ctk.CTkFrame(header, fg_color="transparent")
+        header_controls.grid(row=0, column=1, sticky="e")
+
+        self.lang_var = ctk.StringVar(value=self.translator.language_label)
+        self.lang_menu = ctk.CTkOptionMenu(
+            header_controls,
+            variable=self.lang_var,
+            values=list(SUPPORTED_LANGUAGES.values()),
+            command=self._on_language_selected,
+            font=ctk.CTkFont(family=UI_FONT, size=12),
+            dropdown_font=ctk.CTkFont(family=UI_FONT, size=12),
+            width=112,
+            height=32,
+            fg_color=("#E2E8F0", "#2A3140"),
+            button_color=("#CBD5E1", "#384154"),
+            button_hover_color=("#94A3B8", "#475569"),
+            text_color=("#0F172A", "#F1F5F9"),
+        )
+        self.lang_menu.pack(side="left", padx=(0, 10))
 
         self.theme_switch = ctk.CTkSegmentedButton(
-            header,
-            values=["深色", "淺色", "系統"],
-            command=self._change_theme,
+            header_controls,
+            values=[self.tr(THEME_TR_KEYS[k]) for k in THEME_ORDER],
+            command=self._on_theme_selected,
             font=ctk.CTkFont(family=UI_FONT, size=12),
-            width=144,
+            width=156,
             height=32,
         )
-        self.theme_switch.set("深色")
-        self.theme_switch.grid(row=0, column=1, sticky="e")
+        self.theme_switch.pack(side="left")
 
         # ── 1b. Full-width 4-Mode Switcher ──────────────────────────
         mode_bar = ctk.CTkFrame(self, fg_color="transparent")
@@ -441,12 +609,11 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.app_mode_switch = ctk.CTkSegmentedButton(
             mode_bar,
-            values=[MODE_UNLOCK, MODE_TO_WORD, MODE_TO_EXCEL, MODE_TO_PPT],
-            command=self._on_app_mode_changed,
+            values=[self.tr(MODE_TR_KEYS[m]) for m in MODE_ORDER],
+            command=self._on_mode_button_clicked,
             font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
             height=38,
         )
-        self.app_mode_switch.set(MODE_UNLOCK)
         self.app_mode_switch.grid(row=0, column=0, sticky="ew")
 
         # ── 2. Toolbar ──────────────────────────────────────────────
@@ -456,7 +623,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.add_files_btn = ctk.CTkButton(
             toolbar,
-            text="＋ 新增 PDF 檔案",
+            text="",
             height=36,
             corner_radius=8,
             font=ctk.CTkFont(family=UI_FONT, size=13, weight="bold"),
@@ -466,7 +633,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.add_folder_btn = ctk.CTkButton(
             toolbar,
-            text="📁 加入資料夾",
+            text="",
             height=36,
             corner_radius=8,
             fg_color=("#E2E8F0", "#2A3140"),
@@ -480,7 +647,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.recursive_var = ctk.BooleanVar(value=True)
         self.recursive_cb = ctk.CTkCheckBox(
             toolbar,
-            text="包含子資料夾",
+            text="",
             variable=self.recursive_var,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
@@ -491,7 +658,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rescan_btn = ctk.CTkButton(
             right_tools,
-            text="🔄 重新檢查",
+            text="",
             width=96,
             height=32,
             corner_radius=8,
@@ -507,7 +674,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.clear_done_btn = ctk.CTkButton(
             right_tools,
-            text="清除已完成",
+            text="",
             width=92,
             height=32,
             corner_radius=8,
@@ -523,7 +690,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.clear_all_btn = ctk.CTkButton(
             right_tools,
-            text="清空清單",
+            text="",
             width=82,
             height=32,
             corner_radius=8,
@@ -543,7 +710,6 @@ class PdfUnlockerApp(ctk.CTk):
         queue_card.grid_columnconfigure(0, weight=1)
         queue_card.grid_rowconfigure(1, weight=1)
 
-        # Table header
         col_header = ctk.CTkFrame(queue_card, fg_color="transparent")
         col_header.grid(row=0, column=0, padx=14, pady=(10, 4), sticky="ew")
         col_header.grid_columnconfigure(1, weight=3)
@@ -564,20 +730,26 @@ class PdfUnlockerApp(ctk.CTk):
         header_font = ctk.CTkFont(family=UI_FONT, size=12, weight="bold")
         header_color = ("#64748B", "#94A3B8")
 
-        ctk.CTkLabel(col_header, text="PDF 檔案清單", font=header_font, text_color=header_color, anchor="w").grid(
-            row=0, column=1, padx=6, sticky="ew"
+        self.col_files_label = ctk.CTkLabel(
+            col_header, text="", font=header_font, text_color=header_color, anchor="w"
         )
-        ctk.CTkLabel(col_header, text="鎖定狀態", font=header_font, text_color=header_color, width=132, anchor="center").grid(
-            row=0, column=2, padx=8
-        )
-        ctk.CTkLabel(col_header, text="個別密碼（選填）", font=header_font, text_color=header_color, width=165, anchor="w").grid(
-            row=0, column=3, padx=8, sticky="ew"
-        )
-        ctk.CTkLabel(col_header, text="操作", font=header_font, text_color=header_color, width=74, anchor="center").grid(
-            row=0, column=4, padx=(4, 10)
-        )
+        self.col_files_label.grid(row=0, column=1, padx=6, sticky="ew")
 
-        # Scrollable queue list
+        self.col_status_label = ctk.CTkLabel(
+            col_header, text="", font=header_font, text_color=header_color, width=144, anchor="center"
+        )
+        self.col_status_label.grid(row=0, column=2, padx=8)
+
+        self.col_pw_label = ctk.CTkLabel(
+            col_header, text="", font=header_font, text_color=header_color, width=165, anchor="w"
+        )
+        self.col_pw_label.grid(row=0, column=3, padx=8, sticky="ew")
+
+        self.col_actions_label = ctk.CTkLabel(
+            col_header, text="", font=header_font, text_color=header_color, width=74, anchor="center"
+        )
+        self.col_actions_label.grid(row=0, column=4, padx=(4, 10))
+
         self.scroll_frame = ctk.CTkScrollableFrame(
             queue_card,
             fg_color="transparent",
@@ -594,19 +766,21 @@ class PdfUnlockerApp(ctk.CTk):
             border_color=("#CBD5E1", "#334155"),
         )
         self.empty_placeholder.grid(row=0, column=0, padx=16, pady=36, sticky="ew")
-        ctk.CTkLabel(
+        self.empty_title_label = ctk.CTkLabel(
             self.empty_placeholder,
-            text="📥 直接將 PDF 檔案或資料夾拖放到這裡",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=17, weight="bold"),
-        ).pack(pady=(30, 8))
-        ctk.CTkLabel(
+        )
+        self.empty_title_label.pack(pady=(30, 8))
+        self.empty_subtitle_label = ctk.CTkLabel(
             self.empty_placeholder,
-            text="支援一次拖入多個 PDF 或整個資料夾，或點擊上方「＋ 新增 PDF 檔案」／「📁 加入資料夾」開始批次解鎖",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=12),
             text_color=("#64748B", "#94A3B8"),
-        ).pack(pady=(0, 30))
+        )
+        self.empty_subtitle_label.pack(pady=(0, 30))
 
-        # ── 4. Settings Panel (Password + Output) ───────────────────
+        # ── 4. Settings Panel (Password + Active Mode Output) ───────
         settings = ctk.CTkFrame(self, fg_color="transparent")
         settings.grid(row=4, column=0, padx=20, pady=(0, 10), sticky="ew")
         settings.grid_columnconfigure(0, weight=1)
@@ -617,11 +791,12 @@ class PdfUnlockerApp(ctk.CTk):
         pw_card.grid(row=0, column=0, padx=(0, 8), sticky="nsew")
         pw_card.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(
+        self.pw_card_title_label = ctk.CTkLabel(
             pw_card,
-            text="🔑 共用密碼設定",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-        ).grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
+        )
+        self.pw_card_title_label.grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
 
         pw_input_row = ctk.CTkFrame(pw_card, fg_color="transparent")
         pw_input_row.grid(row=1, column=0, padx=16, pady=(4, 6), sticky="ew")
@@ -631,7 +806,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.global_pw_entry = ctk.CTkEntry(
             pw_input_row,
             textvariable=self.global_pw_var,
-            placeholder_text="輸入 PDF 開啟密碼（若各檔密碼不同可在上方個別填寫）",
+            placeholder_text="",
             show="•",
             height=36,
             font=ctk.CTkFont(family=UI_FONT, size=13),
@@ -642,7 +817,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.show_pw_var = ctk.BooleanVar(value=False)
         self.show_pw_cb = ctk.CTkCheckBox(
             pw_input_row,
-            text="顯示密碼",
+            text="",
             variable=self.show_pw_var,
             command=self._toggle_password_visibility,
             font=ctk.CTkFont(family=UI_FONT, size=12),
@@ -652,20 +827,22 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.pw_hint_label = ctk.CTkLabel(
             pw_card,
-            text="提示：僅有限制列印／複製（🛡️ 僅權限鎖定）的檔案不需密碼即可直接移除限制。",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=11),
             text_color=("#64748B", "#94A3B8"),
             anchor="w",
             justify="left",
-            wraplength=430,
+            wraplength=440,
         )
         self.pw_hint_label.grid(row=2, column=0, padx=16, pady=(2, 14), sticky="ew")
 
-        # Right card container (switches cleanly between Unlock settings & Word conversion settings)
+        # Right card container
         self.right_settings_container = ctk.CTkFrame(settings, fg_color="transparent")
         self.right_settings_container.grid(row=0, column=1, padx=(8, 0), sticky="nsew")
         self.right_settings_container.grid_columnconfigure(0, weight=1)
         self.right_settings_container.grid_rowconfigure(0, weight=1)
+
+        self.custom_dir_var = ctk.StringVar(value="")
 
         # Right card A: Unlock Output options
         self.out_card = ctk.CTkFrame(
@@ -680,16 +857,17 @@ class PdfUnlockerApp(ctk.CTk):
         out_title_row.grid(row=0, column=0, padx=16, pady=(12, 4), sticky="ew")
         out_title_row.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(
+        self.unlock_card_title_label = ctk.CTkLabel(
             out_title_row,
-            text="💾 解鎖輸出設定",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-        ).grid(row=0, column=0, sticky="w")
+        )
+        self.unlock_card_title_label.grid(row=0, column=0, sticky="w")
 
         self.skip_unlocked_var = ctk.BooleanVar(value=True)
         self.skip_unlocked_cb = ctk.CTkCheckBox(
             out_title_row,
-            text="略過未加密檔案",
+            text="",
             variable=self.skip_unlocked_var,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
@@ -701,7 +879,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rb_same = ctk.CTkRadioButton(
             mode_row,
-            text="原資料夾另存",
+            text="",
             variable=self.output_mode_var,
             value="same_folder",
             command=self._update_output_controls,
@@ -711,7 +889,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rb_custom = ctk.CTkRadioButton(
             mode_row,
-            text="指定輸出資料夾",
+            text="",
             variable=self.output_mode_var,
             value="custom_folder",
             command=self._update_output_controls,
@@ -721,7 +899,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rb_overwrite = ctk.CTkRadioButton(
             mode_row,
-            text="直接覆寫原檔",
+            text="",
             variable=self.output_mode_var,
             value="overwrite",
             command=self._update_output_controls,
@@ -729,60 +907,53 @@ class PdfUnlockerApp(ctk.CTk):
         )
         self.rb_overwrite.pack(side="left")
 
-        # Sub-row for suffix / custom folder selector
         self.output_detail_frame = ctk.CTkFrame(self.out_card, fg_color="transparent")
         self.output_detail_frame.grid(row=2, column=0, padx=16, pady=(4, 12), sticky="ew")
         self.output_detail_frame.grid_columnconfigure(1, weight=1)
 
         self.suffix_label = ctk.CTkLabel(
-            self.output_detail_frame,
-            text="檔名後綴：",
-            font=ctk.CTkFont(family=UI_FONT, size=12),
+            self.output_detail_frame, text="", font=ctk.CTkFont(family=UI_FONT, size=12)
         )
         self.suffix_var = ctk.StringVar(value="_unlocked")
         self.suffix_entry = ctk.CTkEntry(
             self.output_detail_frame,
             textvariable=self.suffix_var,
             height=30,
-            width=140,
+            width=130,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
         self.suffix_hint = ctk.CTkLabel(
             self.output_detail_frame,
-            text="例：合約.pdf → 合約_unlocked.pdf",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=11),
             text_color=("#64748B", "#94A3B8"),
         )
-
-        self.custom_dir_var = ctk.StringVar(value="")
         self.custom_dir_entry = ctk.CTkEntry(
             self.output_detail_frame,
             textvariable=self.custom_dir_var,
-            placeholder_text="尚未選擇輸出資料夾...",
+            placeholder_text="",
             height=30,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
         self.browse_dir_btn = ctk.CTkButton(
             self.output_detail_frame,
-            text="瀏覽...",
-            width=76,
+            text="",
+            width=82,
             height=30,
             corner_radius=8,
             command=self._choose_output_dir,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
-
         self.overwrite_warn_label = ctk.CTkLabel(
             self.output_detail_frame,
-            text="⚠️ 注意：解鎖成功後將直接取代原始 PDF 檔案，無法還原！",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=12),
             text_color=("#B45309", "#FBBF24"),
             anchor="w",
         )
-
         self._update_output_controls()
 
-        # Right card B: PDF to Word (.docx) conversion options
+        # Right card B: Word (.docx) options
         self.word_card = ctk.CTkFrame(
             self.right_settings_container,
             corner_radius=12,
@@ -794,23 +965,20 @@ class PdfUnlockerApp(ctk.CTk):
         word_title_row.grid(row=0, column=0, padx=16, pady=(12, 4), sticky="ew")
         word_title_row.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(
-            word_title_row,
-            text="📝 Word (.docx) 轉換設定",
-            font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-        ).grid(row=0, column=0, sticky="w")
-
-        default_engine_label = (
-            "自動（優先 Word 高保真）" if self._msword_detected else "內建極速離線引擎（免開 Word）"
+        self.word_card_title_label = ctk.CTkLabel(
+            word_title_row, text="", font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
         )
-        self.word_engine_var = ctk.StringVar(value=default_engine_label)
+        self.word_card_title_label.grid(row=0, column=0, sticky="w")
+
+        self.word_engine_var = ctk.StringVar(value="")
         self.word_engine_menu = ctk.CTkOptionMenu(
             word_title_row,
             variable=self.word_engine_var,
-            values=list(WORD_ENGINE_LABELS.keys()),
+            values=[self.tr(WORD_ENGINE_TR_KEYS[e]) for e in WORD_ENGINE_ORDER],
+            command=self._on_word_engine_selected,
             font=ctk.CTkFont(family=UI_FONT, size=12),
             dropdown_font=ctk.CTkFont(family=UI_FONT, size=12),
-            width=215,
+            width=225,
             height=28,
         )
         self.word_engine_menu.grid(row=0, column=1, sticky="e")
@@ -821,7 +989,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.word_out_mode_var = ctk.StringVar(value="same_folder")
         self.rb_word_same = ctk.CTkRadioButton(
             word_out_row,
-            text="原資料夾輸出 (.docx)",
+            text="",
             variable=self.word_out_mode_var,
             value="same_folder",
             command=self._update_word_output_controls,
@@ -831,7 +999,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rb_word_custom = ctk.CTkRadioButton(
             word_out_row,
-            text="指定輸出資料夾",
+            text="",
             variable=self.word_out_mode_var,
             value="custom_folder",
             command=self._update_word_output_controls,
@@ -847,7 +1015,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.word_include_images_var = ctk.BooleanVar(value=True)
         self.word_images_cb = ctk.CTkCheckBox(
             self.word_opts_row,
-            text="匯出內嵌圖片",
+            text="",
             variable=self.word_include_images_var,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
@@ -856,7 +1024,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.word_page_breaks_var = ctk.BooleanVar(value=True)
         self.word_breaks_cb = ctk.CTkCheckBox(
             self.word_opts_row,
-            text="保留原始分頁",
+            text="",
             variable=self.word_page_breaks_var,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
@@ -865,14 +1033,14 @@ class PdfUnlockerApp(ctk.CTk):
         self.word_custom_dir_entry = ctk.CTkEntry(
             self.word_detail_frame,
             textvariable=self.custom_dir_var,
-            placeholder_text="尚未選擇 Word 輸出資料夾...",
+            placeholder_text="",
             height=30,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
         self.word_browse_dir_btn = ctk.CTkButton(
             self.word_detail_frame,
-            text="瀏覽...",
-            width=76,
+            text="",
+            width=82,
             height=30,
             corner_radius=8,
             command=self._choose_output_dir,
@@ -880,7 +1048,7 @@ class PdfUnlockerApp(ctk.CTk):
         )
         self._update_word_output_controls()
 
-        # Right card C: PDF to Excel (.xlsx) conversion options
+        # Right card C: Excel (.xlsx) options
         self.excel_card = ctk.CTkFrame(
             self.right_settings_container,
             corner_radius=12,
@@ -892,20 +1060,20 @@ class PdfUnlockerApp(ctk.CTk):
         excel_title_row.grid(row=0, column=0, padx=16, pady=(12, 4), sticky="ew")
         excel_title_row.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(
-            excel_title_row,
-            text="📊 Excel (.xlsx) 轉換設定",
-            font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-        ).grid(row=0, column=0, sticky="w")
+        self.excel_card_title_label = ctk.CTkLabel(
+            excel_title_row, text="", font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
+        )
+        self.excel_card_title_label.grid(row=0, column=0, sticky="w")
 
-        self.excel_sheet_var = ctk.StringVar(value="每頁一個工作表")
+        self.excel_sheet_var = ctk.StringVar(value="")
         self.excel_sheet_menu = ctk.CTkOptionMenu(
             excel_title_row,
             variable=self.excel_sheet_var,
-            values=list(EXCEL_SHEET_LABELS.keys()),
+            values=[self.tr(EXCEL_SHEET_TR_KEYS[m]) for m in EXCEL_SHEET_ORDER],
+            command=self._on_excel_sheet_selected,
             font=ctk.CTkFont(family=UI_FONT, size=12),
             dropdown_font=ctk.CTkFont(family=UI_FONT, size=12),
-            width=180,
+            width=195,
             height=28,
         )
         self.excel_sheet_menu.grid(row=0, column=1, sticky="e")
@@ -916,7 +1084,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.excel_out_mode_var = ctk.StringVar(value="same_folder")
         self.rb_excel_same = ctk.CTkRadioButton(
             excel_out_row,
-            text="原資料夾輸出 (.xlsx)",
+            text="",
             variable=self.excel_out_mode_var,
             value="same_folder",
             command=self._update_excel_output_controls,
@@ -926,7 +1094,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rb_excel_custom = ctk.CTkRadioButton(
             excel_out_row,
-            text="指定輸出資料夾",
+            text="",
             variable=self.excel_out_mode_var,
             value="custom_folder",
             command=self._update_excel_output_controls,
@@ -941,22 +1109,21 @@ class PdfUnlockerApp(ctk.CTk):
         self.excel_header_var = ctk.BooleanVar(value=True)
         self.excel_header_cb = ctk.CTkCheckBox(
             self.excel_detail_frame,
-            text="自動套用標題列樣式與數值格式辨識",
+            text="",
             variable=self.excel_header_var,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
-
         self.excel_custom_dir_entry = ctk.CTkEntry(
             self.excel_detail_frame,
             textvariable=self.custom_dir_var,
-            placeholder_text="尚未選擇 Excel 輸出資料夾...",
+            placeholder_text="",
             height=30,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
         self.excel_browse_dir_btn = ctk.CTkButton(
             self.excel_detail_frame,
-            text="瀏覽...",
-            width=76,
+            text="",
+            width=82,
             height=30,
             corner_radius=8,
             command=self._choose_output_dir,
@@ -964,7 +1131,7 @@ class PdfUnlockerApp(ctk.CTk):
         )
         self._update_excel_output_controls()
 
-        # Right card D: PDF to PowerPoint (.pptx) conversion options
+        # Right card D: PowerPoint (.pptx) options
         self.ppt_card = ctk.CTkFrame(
             self.right_settings_container,
             corner_radius=12,
@@ -976,21 +1143,20 @@ class PdfUnlockerApp(ctk.CTk):
         ppt_title_row.grid(row=0, column=0, padx=16, pady=(12, 4), sticky="ew")
         ppt_title_row.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(
-            ppt_title_row,
-            text="📽️ PowerPoint (.pptx) 轉換設定",
-            font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
-        ).grid(row=0, column=0, sticky="w")
+        self.ppt_card_title_label = ctk.CTkLabel(
+            ppt_title_row, text="", font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold")
+        )
+        self.ppt_card_title_label.grid(row=0, column=0, sticky="w")
 
-        self.ppt_layout_var = ctk.StringVar(value="高保真原排版（100% 還原）")
+        self.ppt_layout_var = ctk.StringVar(value="")
         self.ppt_layout_menu = ctk.CTkOptionMenu(
             ppt_title_row,
             variable=self.ppt_layout_var,
-            values=list(PPT_LAYOUT_LABELS.keys()),
-            command=lambda _v: self._update_ppt_output_controls(),
+            values=[self.tr(PPT_LAYOUT_TR_KEYS[m]) for m in PPT_LAYOUT_ORDER],
+            command=self._on_ppt_layout_selected,
             font=ctk.CTkFont(family=UI_FONT, size=12),
             dropdown_font=ctk.CTkFont(family=UI_FONT, size=12),
-            width=210,
+            width=230,
             height=28,
         )
         self.ppt_layout_menu.grid(row=0, column=1, sticky="e")
@@ -1001,7 +1167,7 @@ class PdfUnlockerApp(ctk.CTk):
         self.ppt_out_mode_var = ctk.StringVar(value="same_folder")
         self.rb_ppt_same = ctk.CTkRadioButton(
             ppt_out_row,
-            text="原資料夾輸出 (.pptx)",
+            text="",
             variable=self.ppt_out_mode_var,
             value="same_folder",
             command=self._update_ppt_output_controls,
@@ -1011,7 +1177,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.rb_ppt_custom = ctk.CTkRadioButton(
             ppt_out_row,
-            text="指定輸出資料夾",
+            text="",
             variable=self.ppt_out_mode_var,
             value="custom_folder",
             command=self._update_ppt_output_controls,
@@ -1019,14 +1185,15 @@ class PdfUnlockerApp(ctk.CTk):
         )
         self.rb_ppt_custom.pack(side="left", padx=(0, 12))
 
-        self.ppt_ratio_var = ctk.StringVar(value="依原 PDF 比例")
+        self.ppt_ratio_var = ctk.StringVar(value="")
         self.ppt_ratio_menu = ctk.CTkOptionMenu(
             ppt_out_row,
             variable=self.ppt_ratio_var,
-            values=list(PPT_RATIO_LABELS.keys()),
+            values=[self.tr(PPT_RATIO_TR_KEYS[r]) for r in PPT_RATIO_ORDER],
+            command=self._on_ppt_ratio_selected,
             font=ctk.CTkFont(family=UI_FONT, size=11),
             dropdown_font=ctk.CTkFont(family=UI_FONT, size=11),
-            width=126,
+            width=136,
             height=26,
         )
         self.ppt_ratio_menu.pack(side="right")
@@ -1037,7 +1204,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.ppt_mode_hint = ctk.CTkLabel(
             self.ppt_detail_frame,
-            text="100% 像素級還原原始 PDF 版面、圖表、表格、中文字型與配色。",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=11),
             text_color=("#64748B", "#94A3B8"),
             anchor="w",
@@ -1045,22 +1212,21 @@ class PdfUnlockerApp(ctk.CTk):
         self.ppt_include_images_var = ctk.BooleanVar(value=True)
         self.ppt_images_cb = ctk.CTkCheckBox(
             self.ppt_detail_frame,
-            text="按原始座標建立可編輯文字框，並匯出內嵌圖片",
+            text="",
             variable=self.ppt_include_images_var,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
-
         self.ppt_custom_dir_entry = ctk.CTkEntry(
             self.ppt_detail_frame,
             textvariable=self.custom_dir_var,
-            placeholder_text="尚未選擇 PPT 輸出資料夾...",
+            placeholder_text="",
             height=30,
             font=ctk.CTkFont(family=UI_FONT, size=12),
         )
         self.ppt_browse_dir_btn = ctk.CTkButton(
             self.ppt_detail_frame,
-            text="瀏覽...",
-            width=76,
+            text="",
+            width=82,
             height=30,
             corner_radius=8,
             command=self._choose_output_dir,
@@ -1079,7 +1245,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.status_label = ctk.CTkLabel(
             prog_box,
-            text="準備就緒",
+            text="",
             font=ctk.CTkFont(family=UI_FONT, size=12),
             anchor="w",
         )
@@ -1094,7 +1260,7 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.open_output_btn = ctk.CTkButton(
             btn_box,
-            text="📂 開啟輸出位置",
+            text="",
             height=42,
             corner_radius=10,
             fg_color=("#E2E8F0", "#2A3140"),
@@ -1108,8 +1274,8 @@ class PdfUnlockerApp(ctk.CTk):
 
         self.start_btn = ctk.CTkButton(
             btn_box,
-            text="🔓 開始批次解鎖",
-            width=168,
+            text="",
+            width=180,
             height=42,
             corner_radius=10,
             font=ctk.CTkFont(family=UI_FONT, size=14, weight="bold"),
@@ -1117,62 +1283,228 @@ class PdfUnlockerApp(ctk.CTk):
         )
         self.start_btn.pack(side="left")
 
-    # ── UI Helpers ──────────────────────────────────────────────────
+    # ── Localization & Mode Helpers ─────────────────────────────────
 
-    def _apply_primary_button_style(self, mode: str) -> None:
-        if mode == MODE_TO_WORD:
+    def set_language(self, language: str, persist: bool = True) -> None:
+        """Switch UI language live without restarting."""
+        if self.translator.set_language(language, persist=persist):
+            self.lang_var.set(self.translator.language_label)
+            self._apply_language()
+
+    def _on_language_selected(self, label: str) -> None:
+        self.set_language(label, persist=True)
+
+    def _apply_language(self) -> None:
+        """Refresh every visible string in the window for the current language."""
+        self.title(self.tr("app_title", version=__version__))
+
+        # Header
+        self.header_title_label.configure(text=self.tr("header_title"))
+        self.pill_offline_label.configure(text=self.tr("pill_offline"))
+        self.pill_dnd_label.configure(text=self.tr("pill_dnd"))
+        self.header_subtitle_label.configure(text=self.tr("header_subtitle"))
+
+        # Theme & 4-Mode Segmented Buttons
+        self.theme_switch.configure(values=[self.tr(THEME_TR_KEYS[k]) for k in THEME_ORDER])
+        self.theme_switch.set(self.tr(THEME_TR_KEYS[self._theme_mode]))
+
+        self.app_mode_switch.configure(values=[self.tr(MODE_TR_KEYS[m]) for m in MODE_ORDER])
+        self.app_mode_switch.set(self.tr(MODE_TR_KEYS[self._active_mode]))
+
+        # Toolbar
+        self.add_files_btn.configure(text=self.tr("btn_add_files"))
+        self.add_folder_btn.configure(text=self.tr("btn_add_folder"))
+        self.recursive_cb.configure(text=self.tr("cb_include_subfolders"))
+        self.rescan_btn.configure(text=self.tr("btn_rescan"))
+        self.clear_done_btn.configure(text=self.tr("btn_clear_done"))
+        self.clear_all_btn.configure(text=self.tr("btn_clear_all"))
+
+        # Queue Header & Empty State
+        self.col_files_label.configure(text=self.tr("col_files"))
+        self.col_status_label.configure(text=self.tr("col_status"))
+        self.col_pw_label.configure(text=self.tr("col_per_file_pw"))
+        self.col_actions_label.configure(text=self.tr("col_actions"))
+        self.empty_title_label.configure(text=self.tr("empty_title"))
+        self.empty_subtitle_label.configure(text=self.tr("empty_subtitle"))
+
+        # Password Card
+        self.pw_card_title_label.configure(text=self.tr("pw_card_title"))
+        self.global_pw_entry.configure(placeholder_text=self.tr("pw_placeholder"))
+        self.show_pw_cb.configure(text=self.tr("cb_show_pw"))
+
+        # Unlock Card
+        self.unlock_card_title_label.configure(text=self.tr("unlock_card_title"))
+        self.skip_unlocked_cb.configure(text=self.tr("cb_skip_unlocked"))
+        self.rb_same.configure(text=self.tr("rb_same_folder"))
+        self.rb_custom.configure(text=self.tr("rb_custom_folder"))
+        self.rb_overwrite.configure(text=self.tr("rb_overwrite"))
+        self.suffix_label.configure(text=self.tr("lbl_suffix"))
+        self.suffix_hint.configure(text=self.tr("hint_suffix"))
+        self.custom_dir_entry.configure(placeholder_text=self.tr("ph_custom_dir"))
+        self.browse_dir_btn.configure(text=self.tr("btn_browse"))
+        self.overwrite_warn_label.configure(text=self.tr("warn_overwrite"))
+
+        # Word Card
+        self.word_card_title_label.configure(text=self.tr("word_card_title"))
+        self.word_engine_menu.configure(
+            values=[self.tr(WORD_ENGINE_TR_KEYS[e]) for e in WORD_ENGINE_ORDER]
+        )
+        self.word_engine_var.set(self.tr(WORD_ENGINE_TR_KEYS[self._word_engine]))
+        self.rb_word_same.configure(text=self.tr("rb_word_same"))
+        self.rb_word_custom.configure(text=self.tr("rb_custom_folder"))
+        self.word_images_cb.configure(text=self.tr("cb_word_images"))
+        self.word_breaks_cb.configure(text=self.tr("cb_word_breaks"))
+        self.word_custom_dir_entry.configure(placeholder_text=self.tr("ph_word_dir"))
+        self.word_browse_dir_btn.configure(text=self.tr("btn_browse"))
+
+        # Excel Card
+        self.excel_card_title_label.configure(text=self.tr("excel_card_title"))
+        self.excel_sheet_menu.configure(
+            values=[self.tr(EXCEL_SHEET_TR_KEYS[m]) for m in EXCEL_SHEET_ORDER]
+        )
+        self.excel_sheet_var.set(self.tr(EXCEL_SHEET_TR_KEYS[self._excel_sheet_mode]))
+        self.rb_excel_same.configure(text=self.tr("rb_excel_same"))
+        self.rb_excel_custom.configure(text=self.tr("rb_custom_folder"))
+        self.excel_header_cb.configure(text=self.tr("cb_excel_header"))
+        self.excel_custom_dir_entry.configure(placeholder_text=self.tr("ph_excel_dir"))
+        self.excel_browse_dir_btn.configure(text=self.tr("btn_browse"))
+
+        # PPT Card
+        self.ppt_card_title_label.configure(text=self.tr("ppt_card_title"))
+        self.ppt_layout_menu.configure(
+            values=[self.tr(PPT_LAYOUT_TR_KEYS[m]) for m in PPT_LAYOUT_ORDER]
+        )
+        self.ppt_layout_var.set(self.tr(PPT_LAYOUT_TR_KEYS[self._ppt_layout_mode]))
+        self.rb_ppt_same.configure(text=self.tr("rb_ppt_same"))
+        self.rb_ppt_custom.configure(text=self.tr("rb_custom_folder"))
+        self.ppt_ratio_menu.configure(
+            values=[self.tr(PPT_RATIO_TR_KEYS[r]) for r in PPT_RATIO_ORDER]
+        )
+        self.ppt_ratio_var.set(self.tr(PPT_RATIO_TR_KEYS[self._ppt_ratio]))
+        self.ppt_mode_hint.configure(text=self.tr("ppt_hint_visual"))
+        self.ppt_images_cb.configure(text=self.tr("cb_ppt_images"))
+        self.ppt_custom_dir_entry.configure(placeholder_text=self.tr("ph_ppt_dir"))
+        self.ppt_browse_dir_btn.configure(text=self.tr("btn_browse"))
+
+        # Footer
+        self.open_output_btn.configure(text=self.tr("btn_open_output"))
+
+        # Active mode card + hint + primary button + existing rows
+        self.select_mode(self._active_mode)
+        for row in self.rows:
+            row.refresh_language()
+
+    def _on_theme_selected(self, label: str) -> None:
+        for key in THEME_ORDER:
+            if self.tr(THEME_TR_KEYS[key]) == label:
+                self._theme_mode = key
+                ctk.set_appearance_mode(key)
+                return
+
+    def _on_mode_button_clicked(self, label: str) -> None:
+        for mode_id in MODE_ORDER:
+            if self.tr(MODE_TR_KEYS[mode_id]) == label:
+                self.select_mode(mode_id)
+                return
+
+    def select_mode(self, mode_id: str) -> None:
+        """Programmatically select one of MODE_UNLOCK / MODE_TO_WORD / MODE_TO_EXCEL / MODE_TO_PPT."""
+        self._active_mode = mode_id
+        self.app_mode_switch.set(self.tr(MODE_TR_KEYS[mode_id]))
+
+        for card in (self.out_card, self.word_card, self.excel_card, self.ppt_card):
+            card.grid_forget()
+
+        if mode_id == MODE_TO_WORD:
+            self.word_card.grid(row=0, column=0, sticky="nsew")
+            self.pw_hint_label.configure(text=self.tr("pw_hint_word"))
+        elif mode_id == MODE_TO_EXCEL:
+            self.excel_card.grid(row=0, column=0, sticky="nsew")
+            self.pw_hint_label.configure(text=self.tr("pw_hint_excel"))
+        elif mode_id == MODE_TO_PPT:
+            self.ppt_card.grid(row=0, column=0, sticky="nsew")
+            self.pw_hint_label.configure(text=self.tr("pw_hint_ppt"))
+        else:
+            self.out_card.grid(row=0, column=0, sticky="nsew")
+            self.pw_hint_label.configure(text=self.tr("pw_hint_unlock"))
+
+        if self._is_running:
+            self.start_btn.configure(text=self.tr("btn_stop"))
+        else:
+            self._apply_primary_button_style(mode_id)
+        self._refresh_summary()
+
+    def _apply_primary_button_style(self, mode_id: str) -> None:
+        if mode_id == MODE_TO_WORD:
             self.start_btn.configure(
-                text="📝 開始批次轉 Word",
+                text=self.tr("btn_start_word"),
                 fg_color=("#059669", "#047857"),
                 hover_color=("#047857", "#065F46"),
             )
-        elif mode == MODE_TO_EXCEL:
+        elif mode_id == MODE_TO_EXCEL:
             self.start_btn.configure(
-                text="📊 開始批次轉 Excel",
+                text=self.tr("btn_start_excel"),
                 fg_color=("#15803D", "#166534"),
                 hover_color=("#166534", "#14532D"),
             )
-        elif mode == MODE_TO_PPT:
+        elif mode_id == MODE_TO_PPT:
             self.start_btn.configure(
-                text="📽️ 開始批次轉 PPT",
+                text=self.tr("btn_start_ppt"),
                 fg_color=("#D97706", "#B45309"),
                 hover_color=("#B45309", "#92400E"),
             )
         else:
             self.start_btn.configure(
-                text="🔓 開始批次解鎖",
+                text=self.tr("btn_start_unlock"),
                 fg_color=("#2563EB", "#1F6AA5"),
                 hover_color=("#1D4ED8", "#144870"),
             )
 
-    def _on_app_mode_changed(self, selected_mode: str) -> None:
-        for card in (self.out_card, self.word_card, self.excel_card, self.ppt_card):
-            card.grid_forget()
+    def _on_word_engine_selected(self, label: str) -> None:
+        for eng in WORD_ENGINE_ORDER:
+            if self.tr(WORD_ENGINE_TR_KEYS[eng]) == label:
+                self._word_engine = eng
+                return
 
-        if selected_mode == MODE_TO_WORD:
-            self.word_card.grid(row=0, column=0, sticky="nsew")
-            self.pw_hint_label.configure(
-                text="提示：若 PDF 設有密碼，填入後將自動解密並轉為 Word (.docx)；無密碼檔案留空即可。"
-            )
-        elif selected_mode == MODE_TO_EXCEL:
-            self.excel_card.grid(row=0, column=0, sticky="nsew")
-            self.pw_hint_label.configure(
-                text="提示：會自動依 PDF 文字座標對齊欄位並辨識數字轉為 Excel (.xlsx)；加密檔填入密碼即可直轉。"
-            )
-        elif selected_mode == MODE_TO_PPT:
-            self.ppt_card.grid(row=0, column=0, sticky="nsew")
-            self.pw_hint_label.configure(
-                text="提示：每頁 PDF 自動轉為可編輯 PowerPoint (.pptx) 投影片（含標題、內文與圖片）；加密檔填入密碼即可直轉。"
-            )
+    def _on_excel_sheet_selected(self, label: str) -> None:
+        for mode in EXCEL_SHEET_ORDER:
+            if self.tr(EXCEL_SHEET_TR_KEYS[mode]) == label:
+                self._excel_sheet_mode = mode
+                return
+
+    def _on_ppt_layout_selected(self, label: str) -> None:
+        for mode in PPT_LAYOUT_ORDER:
+            if self.tr(PPT_LAYOUT_TR_KEYS[mode]) == label:
+                self._ppt_layout_mode = mode
+                break
+        self._update_ppt_output_controls()
+
+    def _on_ppt_ratio_selected(self, label: str) -> None:
+        for ratio in PPT_RATIO_ORDER:
+            if self.tr(PPT_RATIO_TR_KEYS[ratio]) == label:
+                self._ppt_ratio = ratio
+                return
+
+    def _toggle_password_visibility(self) -> None:
+        visible = self.show_pw_var.get()
+        self.global_pw_entry.configure(show="" if visible else "•")
+        for row in self.rows:
+            row.set_password_visible(visible)
+
+    def _update_output_controls(self) -> None:
+        for child in self.output_detail_frame.winfo_children():
+            child.grid_forget()
+
+        mode = self.output_mode_var.get()
+        if mode == "same_folder":
+            self.suffix_label.grid(row=0, column=0, padx=(0, 6), sticky="w")
+            self.suffix_entry.grid(row=0, column=1, padx=(0, 10), sticky="w")
+            self.suffix_hint.grid(row=0, column=2, sticky="w")
+        elif mode == "custom_folder":
+            self.custom_dir_entry.grid(row=0, column=0, columnspan=2, padx=(0, 8), sticky="ew")
+            self.browse_dir_btn.grid(row=0, column=2, sticky="e")
         else:
-            self.out_card.grid(row=0, column=0, sticky="nsew")
-            self.pw_hint_label.configure(
-                text="提示：僅有限制列印／複製（🛡️ 僅權限鎖定）的檔案不需密碼即可直接移除限制。"
-            )
-
-        if not self._is_running:
-            self._apply_primary_button_style(selected_mode)
-        self._refresh_summary()
+            self.overwrite_warn_label.grid(row=0, column=0, columnspan=3, sticky="ew")
 
     def _update_word_output_controls(self) -> None:
         for child in self.word_detail_frame.winfo_children():
@@ -1201,38 +1533,13 @@ class PdfUnlockerApp(ctk.CTk):
         if self.ppt_out_mode_var.get() == "custom_folder":
             self.ppt_custom_dir_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
             self.ppt_browse_dir_btn.grid(row=0, column=1, sticky="e")
-        elif PPT_LAYOUT_LABELS.get(self.ppt_layout_var.get()) == PptLayoutMode.VISUAL_EXACT:
+        elif self._ppt_layout_mode == PptLayoutMode.VISUAL_EXACT:
             self.ppt_mode_hint.grid(row=0, column=0, columnspan=2, sticky="w")
         else:
             self.ppt_images_cb.grid(row=0, column=0, columnspan=2, sticky="w")
 
-    def _change_theme(self, choice: str) -> None:
-        mapping = {"深色": "dark", "淺色": "light", "系統": "system"}
-        ctk.set_appearance_mode(mapping.get(choice, "dark"))
-
-    def _toggle_password_visibility(self) -> None:
-        visible = self.show_pw_var.get()
-        self.global_pw_entry.configure(show="" if visible else "•")
-        for row in self.rows:
-            row.set_password_visible(visible)
-
-    def _update_output_controls(self) -> None:
-        for child in self.output_detail_frame.winfo_children():
-            child.grid_forget()
-
-        mode = self.output_mode_var.get()
-        if mode == "same_folder":
-            self.suffix_label.grid(row=0, column=0, padx=(0, 6), sticky="w")
-            self.suffix_entry.grid(row=0, column=1, padx=(0, 10), sticky="w")
-            self.suffix_hint.grid(row=0, column=2, sticky="w")
-        elif mode == "custom_folder":
-            self.custom_dir_entry.grid(row=0, column=0, columnspan=2, padx=(0, 8), sticky="ew")
-            self.browse_dir_btn.grid(row=0, column=2, sticky="e")
-        else:
-            self.overwrite_warn_label.grid(row=0, column=0, columnspan=3, sticky="ew")
-
     def _choose_output_dir(self) -> None:
-        selected = filedialog.askdirectory(title="選擇解鎖後 PDF 的儲存資料夾")
+        selected = filedialog.askdirectory(title=self.tr("dlg_choose_output_dir"))
         if selected:
             self.custom_dir_var.set(selected)
 
@@ -1240,6 +1547,7 @@ class PdfUnlockerApp(ctk.CTk):
         self._is_running = busy
         state = "disabled" if busy else "normal"
         for widget in (
+            self.lang_menu,
             self.app_mode_switch,
             self.add_files_btn,
             self.add_folder_btn,
@@ -1284,44 +1592,48 @@ class PdfUnlockerApp(ctk.CTk):
 
         if busy:
             self.start_btn.configure(
-                text="⏹ 停止處理",
+                text=self.tr("btn_stop"),
                 fg_color=("#DC2626", "#B91C1C"),
                 hover_color=("#B91C1C", "#991B1B"),
             )
         else:
-            self._apply_primary_button_style(self.app_mode_switch.get())
+            self._apply_primary_button_style(self._active_mode)
 
     # ── Queue Management ────────────────────────────────────────────
 
     def _add_files(self) -> None:
         file_paths = filedialog.askopenfilenames(
-            title="選擇要移除密碼的 PDF 檔案",
-            filetypes=[("PDF 檔案", "*.pdf"), ("所有檔案", "*.*")],
+            title=self.tr("dlg_pick_pdfs_title"),
+            filetypes=[
+                (self.tr("dlg_filetype_pdf"), "*.pdf"),
+                (self.tr("dlg_filetype_all"), "*.*"),
+            ],
         )
         if not file_paths:
             return
         self._enqueue_paths([Path(p) for p in file_paths])
 
     def _add_folder(self) -> None:
-        folder = filedialog.askdirectory(title="選擇包含 PDF 檔案的資料夾")
+        folder = filedialog.askdirectory(title=self.tr("dlg_pick_folder_title"))
         if not folder:
             return
         pdfs = discover_pdfs_in_folder(folder, recursive=self.recursive_var.get())
         if not pdfs:
-            messagebox.showinfo("找不到 PDF", f"在所選資料夾中找不到任何 .pdf 檔案：\n{folder}")
+            messagebox.showinfo(
+                self.tr("dlg_no_pdf_title"),
+                self.tr("dlg_no_pdf_body", folder=folder),
+            )
             return
         self._enqueue_paths(pdfs)
 
     def _handle_dropped_paths(self, dropped_paths: list[Path]) -> None:
         if self._is_running:
-            self.status_label.configure(text="目前正在批次解鎖中，請待完成後再拖放檔案")
+            self.status_label.configure(text=self.tr("status_busy_drop"))
             return
 
         pdfs, ignored = expand_input_paths(dropped_paths, recursive=self.recursive_var.get())
         if not pdfs:
-            self.status_label.configure(
-                text=f"拖放的項目中找不到 PDF 檔案（已略過 {ignored} 個非 PDF 項目）"
-            )
+            self.status_label.configure(text=self.tr("status_drop_none", ignored=ignored))
             return
 
         before_count = len(self.rows)
@@ -1329,7 +1641,7 @@ class PdfUnlockerApp(ctk.CTk):
         added = len(self.rows) - before_count
         if ignored > 0:
             self.status_label.configure(
-                text=f"已透過拖放加入 {added} 個 PDF 檔案（已略過 {ignored} 個非 PDF 項目）"
+                text=self.tr("status_drop_added", added=added, ignored=ignored)
             )
 
     def _enqueue_paths(self, paths: list[Path]) -> None:
@@ -1344,13 +1656,13 @@ class PdfUnlockerApp(ctk.CTk):
                 new_paths.append(resolved)
 
         if not new_paths:
-            self.status_label.configure(text="所選檔案皆已在清單中")
+            self.status_label.configure(text=self.tr("status_already_in_list"))
             return
 
         if self.empty_placeholder.winfo_ismapped():
             self.empty_placeholder.grid_forget()
 
-        self.status_label.configure(text=f"正在檢查 {len(new_paths)} 個 PDF 檔案...")
+        self.status_label.configure(text=self.tr("status_inspecting", count=len(new_paths)))
         self.update_idletasks()
 
         show_pw = self.show_pw_var.get()
@@ -1359,6 +1671,7 @@ class PdfUnlockerApp(ctk.CTk):
             row = FileQueueRow(
                 self.scroll_frame,
                 inspection=inspection,
+                translator=self.translator,
                 show_password=show_pw,
                 on_remove=self._remove_row,
                 on_toggle=self._refresh_summary,
@@ -1383,7 +1696,7 @@ class PdfUnlockerApp(ctk.CTk):
         for idx, row in enumerate(self.rows):
             row.grid_configure(row=idx, column=0, padx=6, pady=4, sticky="ew")
         if not self.rows:
-            self.empty_placeholder.grid(row=0, column=0, padx=16, pady=42, sticky="ew")
+            self.empty_placeholder.grid(row=0, column=0, padx=16, pady=36, sticky="ew")
 
     def _clear_completed(self) -> None:
         if self._is_running:
@@ -1431,7 +1744,7 @@ class PdfUnlockerApp(ctk.CTk):
     def _refresh_summary(self) -> None:
         total = len(self.rows)
         if total == 0:
-            self.status_label.configure(text="準備就緒：請加入 PDF 檔案以開始批次解鎖")
+            self.status_label.configure(text=self.tr("status_ready"))
             return
 
         selected_rows = [r for r in self.rows if r.selected_var.get()]
@@ -1440,9 +1753,13 @@ class PdfUnlockerApp(ctk.CTk):
         unlocked = sum(1 for r in selected_rows if r.inspection.state == PdfLockState.UNLOCKED)
 
         self.status_label.configure(
-            text=(
-                f"清單共 {total} 個檔案｜已勾選 {len(selected_rows)} 個"
-                f"（🔒 {user_locked} 個需密碼、🛡️ {owner_locked} 個權限鎖定、🔓 {unlocked} 個無密碼）"
+            text=self.tr(
+                "status_summary",
+                total=total,
+                selected=len(selected_rows),
+                user_locked=user_locked,
+                owner_locked=owner_locked,
+                unlocked=unlocked,
             )
         )
 
@@ -1451,15 +1768,10 @@ class PdfUnlockerApp(ctk.CTk):
     def _on_primary_action(self) -> None:
         if self._is_running:
             self._cancel_event.set()
-            self.status_label.configure(text="正在停止剩餘作業...")
+            self.status_label.configure(text=self.tr("status_stopping"))
             return
-        mode = self.app_mode_switch.get()
-        if mode == MODE_TO_WORD:
-            self._start_convert_office(MODE_TO_WORD)
-        elif mode == MODE_TO_EXCEL:
-            self._start_convert_office(MODE_TO_EXCEL)
-        elif mode == MODE_TO_PPT:
-            self._start_convert_office(MODE_TO_PPT)
+        if self._active_mode in (MODE_TO_WORD, MODE_TO_EXCEL, MODE_TO_PPT):
+            self._start_convert_office(self._active_mode)
         else:
             self._start_unlock()
 
@@ -1469,7 +1781,10 @@ class PdfUnlockerApp(ctk.CTk):
 
         selected_rows = [r for r in self.rows if r.selected_var.get()]
         if not selected_rows:
-            messagebox.showinfo("尚未選擇檔案", "請先加入並勾選至少一個 PDF 檔案。")
+            messagebox.showinfo(
+                self.tr("dlg_no_selected_title"),
+                self.tr("dlg_no_selected_body"),
+            )
             return
 
         mode = self.output_mode_var.get()
@@ -1480,18 +1795,21 @@ class PdfUnlockerApp(ctk.CTk):
         if mode == "custom_folder":
             raw_dir = self.custom_dir_var.get().strip()
             if not raw_dir:
-                messagebox.showwarning("請選擇輸出資料夾", "您選擇了「指定輸出資料夾」，請先瀏覽並指定目標資料夾。")
+                messagebox.showwarning(
+                    self.tr("dlg_need_out_dir_title"),
+                    self.tr("dlg_need_out_dir_unlock"),
+                )
                 return
             output_dir = Path(raw_dir)
-            suffix = ""  # Clean original filenames when saving to a separate output folder
+            suffix = ""
         elif mode == "same_folder":
             if not suffix:
                 suffix = "_unlocked"
                 self.suffix_var.set(suffix)
         elif overwrite:
             confirm = messagebox.askyesno(
-                "確認覆寫原檔案",
-                f"您選擇了「直接覆寫原檔」，將會直接覆蓋這 {len(selected_rows)} 個 PDF 原檔案。\n\n確定要繼續嗎？",
+                self.tr("dlg_confirm_overwrite_title"),
+                self.tr("dlg_confirm_overwrite_body", count=len(selected_rows)),
                 icon="warning",
             )
             if not confirm:
@@ -1500,7 +1818,6 @@ class PdfUnlockerApp(ctk.CTk):
         global_pw = self.global_pw_var.get()
         skip_unlocked = self.skip_unlocked_var.get()
 
-        # Warn early if user-locked files have neither global nor per-file password
         missing_pw_count = sum(
             1
             for r in selected_rows
@@ -1510,9 +1827,8 @@ class PdfUnlockerApp(ctk.CTk):
         )
         if missing_pw_count > 0:
             proceed = messagebox.askyesno(
-                "尚未輸入開啟密碼",
-                f"有 {missing_pw_count} 個檔案需要開啟密碼，但您尚未填寫共用密碼或個別密碼。\n\n"
-                "仍要繼續處理其他檔案嗎？（缺少密碼的檔案會標示為「請輸入密碼」）",
+                self.tr("dlg_missing_pw_title"),
+                self.tr("dlg_missing_pw_unlock", count=missing_pw_count),
             )
             if not proceed:
                 return
@@ -1526,10 +1842,10 @@ class PdfUnlockerApp(ctk.CTk):
         self._cancel_event.clear()
         self._set_busy(True)
         self.progress_bar.set(0)
-        self.status_label.configure(text=f"開始批次處理 0 / {len(tasks)} ...")
+        self.status_label.configure(text=self.tr("status_starting_unlock", total=len(tasks)))
 
         for row in selected_rows:
-            row.set_processing()
+            row.set_processing("row_processing_unlock")
 
         self._worker_queue = queue.Queue()
         self._worker_row_map = row_by_path
@@ -1561,7 +1877,10 @@ class PdfUnlockerApp(ctk.CTk):
 
         selected_rows = [r for r in self.rows if r.selected_var.get()]
         if not selected_rows:
-            messagebox.showinfo("尚未選擇檔案", "請先加入並勾選至少一個 PDF 檔案。")
+            messagebox.showinfo(
+                self.tr("dlg_no_selected_title"),
+                self.tr("dlg_no_selected_body"),
+            )
             return
 
         mode_meta = {
@@ -1576,8 +1895,8 @@ class PdfUnlockerApp(ctk.CTk):
             raw_dir = self.custom_dir_var.get().strip()
             if not raw_dir:
                 messagebox.showwarning(
-                    "請選擇輸出資料夾",
-                    f"您選擇了「指定輸出資料夾」，請先瀏覽並指定 {format_name} 檔案的儲存位置。",
+                    self.tr("dlg_need_out_dir_title"),
+                    self.tr("dlg_need_out_dir_convert", format_name=format_name),
                 )
                 return
             output_dir = Path(raw_dir)
@@ -1592,9 +1911,8 @@ class PdfUnlockerApp(ctk.CTk):
         )
         if missing_pw_count > 0:
             proceed = messagebox.askyesno(
-                "尚未輸入開啟密碼",
-                f"有 {missing_pw_count} 個加密 PDF 需要開啟密碼才能轉換為 {format_name}，但您尚未填寫密碼。\n\n"
-                "仍要繼續轉換其他檔案嗎？",
+                self.tr("dlg_missing_pw_title"),
+                self.tr("dlg_missing_pw_convert", count=missing_pw_count, format_name=format_name),
             )
             if not proceed:
                 return
@@ -1605,23 +1923,25 @@ class PdfUnlockerApp(ctk.CTk):
         ]
         row_by_path = {r.source_path: r for r in selected_rows}
 
-        # Snapshot UI options before entering worker thread
-        word_engine = WORD_ENGINE_LABELS.get(self.word_engine_var.get(), ConvertEngine.AUTO)
+        # Snapshot options before entering worker thread
+        word_engine = self._word_engine
         word_images = self.word_include_images_var.get()
         word_breaks = self.word_page_breaks_var.get()
-        excel_mode = EXCEL_SHEET_LABELS.get(self.excel_sheet_var.get(), ExcelSheetMode.PER_PAGE)
+        excel_mode = self._excel_sheet_mode
         excel_header = self.excel_header_var.get()
-        ppt_layout = PPT_LAYOUT_LABELS.get(self.ppt_layout_var.get(), PptLayoutMode.VISUAL_EXACT)
-        ppt_ratio = PPT_RATIO_LABELS.get(self.ppt_ratio_var.get(), SlideAspectRatio.AUTO)
+        ppt_layout = self._ppt_layout_mode
+        ppt_ratio = self._ppt_ratio
         ppt_images = self.ppt_include_images_var.get()
 
         self._cancel_event.clear()
         self._set_busy(True)
         self.progress_bar.set(0)
-        self.status_label.configure(text=f"開始批次轉 {format_name} 0 / {len(tasks)} ...")
+        self.status_label.configure(
+            text=self.tr("status_starting_convert", format_name=format_name, total=len(tasks))
+        )
 
         for row in selected_rows:
-            row.set_processing(f"正在轉換為 {format_name} ({ext_label})...")
+            row.set_processing("row_processing_convert", format_name=format_name, ext=ext_label)
 
         self._worker_queue = queue.Queue()
         self._worker_row_map = row_by_path
@@ -1681,17 +2001,27 @@ class PdfUnlockerApp(ctk.CTk):
             if kind == "progress":
                 _, index, total, result = event
                 row = self._worker_row_map.get(result.source_path)
-                if row is not None:
-                    if isinstance(result, ConvertResult):
-                        row.apply_convert_result(result)
-                    else:
+                if isinstance(result, ConvertResult):
+                    if row is not None:
+                        row.apply_convert_result(result, self._worker_mode)
+                    msg = _localize_convert_message(self.translator, result, self._worker_mode)
+                else:
+                    if row is not None:
                         row.apply_result(result)
+                    msg = _localize_unlock_message(self.translator, result)
+
                 if result.output_path is not None:
                     self._last_output_path = result.output_path
                     self.open_output_btn.configure(state="normal")
                 self.progress_bar.set(index / max(1, total))
                 self.status_label.configure(
-                    text=f"正在處理 {index} / {total}：{result.source_path.name}（{result.message}）"
+                    text=self.tr(
+                        "status_progress",
+                        index=index,
+                        total=total,
+                        filename=result.source_path.name,
+                        message=msg,
+                    )
                 )
             elif kind == "done":
                 finished_results = event[1]
@@ -1703,6 +2033,51 @@ class PdfUnlockerApp(ctk.CTk):
                 self._on_batch_finished(finished_results, self._worker_output_dir)
         elif self._is_running:
             self.after(50, self._poll_worker_queue)
+
+    def _on_batch_finished(
+        self,
+        results: list[UnlockResult],
+        output_dir: Path | None,
+    ) -> None:
+        self._set_busy(False)
+
+        succeeded = sum(1 for r in results if r.status == UnlockStatus.SUCCESS)
+        skipped = sum(1 for r in results if r.status == UnlockStatus.ALREADY_UNLOCKED)
+        wrong_pw = sum(
+            1
+            for r in results
+            if r.status in (UnlockStatus.WRONG_PASSWORD, UnlockStatus.NEEDS_PASSWORD)
+        )
+        failed = sum(1 for r in results if r.status == UnlockStatus.ERROR)
+        cancelled = sum(1 for r in results if r.status == UnlockStatus.CANCELLED)
+
+        if output_dir and output_dir.exists() and succeeded > 0:
+            self._last_output_path = output_dir
+            self.open_output_btn.configure(state="normal")
+
+        summary_parts = [self.tr("sum_ok_unlock", count=succeeded)]
+        if skipped:
+            summary_parts.append(self.tr("sum_skipped", count=skipped))
+        if wrong_pw:
+            summary_parts.append(self.tr("sum_pw_issue", count=wrong_pw))
+        if failed:
+            summary_parts.append(self.tr("sum_failed", count=failed))
+        if cancelled:
+            summary_parts.append(self.tr("sum_cancelled", count=cancelled))
+
+        summary_text = self.tr("sum_unlock_prefix") + "  ｜  ".join(summary_parts)
+        self.status_label.configure(text=summary_text)
+
+        if wrong_pw > 0 or failed > 0:
+            messagebox.showwarning(
+                self.tr("dlg_unlock_partial_title"),
+                self.tr("dlg_unlock_partial_body", summary=summary_text),
+            )
+        elif succeeded > 0:
+            messagebox.showinfo(
+                self.tr("dlg_unlock_done_title"),
+                self.tr("dlg_unlock_done_body", summary=summary_text),
+            )
 
     def _on_convert_finished(
         self,
@@ -1732,81 +2107,44 @@ class PdfUnlockerApp(ctk.CTk):
             self._last_output_path = output_dir
             self.open_output_btn.configure(state="normal")
 
-        summary_parts = [f"✅ 成功轉換 {succeeded} 個 {format_name} 檔"]
+        summary_parts = [self.tr("sum_ok_convert", count=succeeded, format_name=format_name)]
         if wrong_pw:
-            summary_parts.append(f"🔑 密碼問題 {wrong_pw}")
+            summary_parts.append(self.tr("sum_pw_issue", count=wrong_pw))
         if failed:
-            summary_parts.append(f"❌ 失敗 {failed}")
+            summary_parts.append(self.tr("sum_failed", count=failed))
         if cancelled:
-            summary_parts.append(f"⏹ 取消 {cancelled}")
+            summary_parts.append(self.tr("sum_cancelled", count=cancelled))
 
-        summary_text = f"批次轉 {format_name} 完成：" + "  ｜  ".join(summary_parts)
+        summary_text = (
+            self.tr("sum_convert_prefix", format_name=format_name)
+            + "  ｜  ".join(summary_parts)
+        )
         self.status_label.configure(text=summary_text)
 
         if wrong_pw > 0 or failed > 0:
             messagebox.showwarning(
-                f"批次轉 {format_name} 完成（部分未成功）",
-                f"{summary_text}\n\n請檢查清單中標示為紅／橘色的項目。",
+                self.tr("dlg_convert_partial_title", format_name=format_name),
+                self.tr("dlg_convert_partial_body", summary=summary_text),
             )
         elif succeeded > 0:
             messagebox.showinfo(
-                f"批次轉 {format_name} 完成",
-                f"{summary_text}\n\n可點擊「📂 開啟輸出位置」查看產出的 {ext_label} 檔案。",
+                self.tr("dlg_convert_done_title", format_name=format_name),
+                self.tr("dlg_convert_done_body", summary=summary_text, ext=ext_label),
             )
-
-    def _on_batch_finished(
-        self,
-        results: list[UnlockResult],
-        output_dir: Path | None,
-    ) -> None:
-        self._set_busy(False)
-
-        succeeded = sum(1 for r in results if r.status == UnlockStatus.SUCCESS)
-        skipped = sum(1 for r in results if r.status == UnlockStatus.ALREADY_UNLOCKED)
-        wrong_pw = sum(
-            1
-            for r in results
-            if r.status in (UnlockStatus.WRONG_PASSWORD, UnlockStatus.NEEDS_PASSWORD)
-        )
-        failed = sum(1 for r in results if r.status == UnlockStatus.ERROR)
-        cancelled = sum(1 for r in results if r.status == UnlockStatus.CANCELLED)
-
-        if output_dir and output_dir.exists() and succeeded > 0:
-            self._last_output_path = output_dir
-            self.open_output_btn.configure(state="normal")
-
-        summary_parts = [f"✅ 成功 {succeeded}"]
-        if skipped:
-            summary_parts.append(f"⏭️ 略過 {skipped}")
-        if wrong_pw:
-            summary_parts.append(f"🔑 密碼問題 {wrong_pw}")
-        if failed:
-            summary_parts.append(f"❌ 失敗 {failed}")
-        if cancelled:
-            summary_parts.append(f"⏹ 取消 {cancelled}")
-
-        summary_text = "批次處理完成：" + "  ｜  ".join(summary_parts)
-        self.status_label.configure(text=summary_text)
-
-        if wrong_pw > 0 or failed > 0:
-            messagebox.showwarning(
-                "批次處理完成（部分未成功）",
-                f"{summary_text}\n\n請檢查清單中標示為紅／橘色的項目，修正個別密碼後可再次點擊「開始批次解鎖」。",
-            )
-        elif succeeded > 0:
-            messagebox.showinfo("批次解鎖完成", f"{summary_text}\n\n可點擊「📂 開啟輸出位置」查看解鎖後的 PDF 檔案。")
 
     def _open_last_output(self) -> None:
         if self._last_output_path and self._last_output_path.exists():
-            open_in_file_explorer(self._last_output_path)
+            open_in_file_explorer(self._last_output_path, self.translator)
             return
-        mode = self.output_mode_var.get()
-        if mode == "custom_folder" and self.custom_dir_var.get().strip():
-            open_in_file_explorer(Path(self.custom_dir_var.get().strip()))
+        if self.custom_dir_var.get().strip():
+            open_in_file_explorer(Path(self.custom_dir_var.get().strip()), self.translator)
 
     def _on_close(self) -> None:
         if self._is_running:
-            if not messagebox.askyesno("正在處理中", "目前仍在進行批次解鎖，確定要中止並關閉程式嗎？"):
+            if not messagebox.askyesno(
+                self.tr("dlg_closing_busy_title"),
+                self.tr("dlg_closing_busy_body"),
+            ):
                 return
             self._cancel_event.set()
         if self._drop_target is not None:
@@ -1815,6 +2153,6 @@ class PdfUnlockerApp(ctk.CTk):
 
 
 def run_gui(initial_paths: list[Path] | None = None) -> None:
-    """Launch the PDF Unlocker desktop GUI."""
+    """Launch the PDF Toolbox desktop GUI."""
     app = PdfUnlockerApp(initial_paths=initial_paths)
     app.mainloop()

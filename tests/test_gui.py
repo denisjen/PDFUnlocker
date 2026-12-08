@@ -1,4 +1,4 @@
-"""End-to-end GUI test covering 4-mode switching and live Win32 WM_DROPFILES drag & drop."""
+"""End-to-end GUI test covering 4-mode switching, live i18n switching, and Win32 drag & drop."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from pdf_unlocker.gui import (
 from pdf_unlocker.win_dnd import WM_DROPFILES
 
 
-def test_gui_all_four_modes_and_live_drag_drop(tmp_path: Path) -> None:
+def test_gui_all_four_modes_live_i18n_and_drag_drop(tmp_path: Path) -> None:
     sample = tmp_path / "中文拖放測試.pdf"
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
@@ -48,9 +48,11 @@ def test_gui_all_four_modes_and_live_drag_drop(tmp_path: Path) -> None:
     ctypes.memmove(ptr, payload, len(payload))
     k32.GlobalUnlock(hdrop)
 
-    app = PdfUnlockerApp()
+    app = PdfUnlockerApp(language="zh_TW")
     observed_names: list[str] = []
-    mode_checks: list[str] = []
+    mode_checks_zh: list[str] = []
+    mode_checks_en: list[str] = []
+    lang_checks: dict[str, str] = {}
     drop_posted = threading.Event()
 
     def poster() -> None:
@@ -72,10 +74,25 @@ def test_gui_all_four_modes_and_live_drag_drop(tmp_path: Path) -> None:
     def check_done() -> None:
         if (drop_posted.is_set() and app.rows) or time.monotonic() >= deadline_main:
             observed_names.extend(r.source_path.name for r in app.rows)
+
+            # Verify 4 modes in Traditional Chinese
             for mode in (MODE_TO_WORD, MODE_TO_EXCEL, MODE_TO_PPT, MODE_UNLOCK):
-                app.app_mode_switch.set(mode)
-                app._on_app_mode_changed(mode)
-                mode_checks.append(app.start_btn.cget("text"))
+                app.select_mode(mode)
+                mode_checks_zh.append(app.start_btn.cget("text"))
+            lang_checks["zh_badge"] = app.rows[0].badge_label.cget("text")
+            lang_checks["zh_title"] = app.title()
+
+            # Switch live to English and verify all elements + row badge update
+            app.set_language("en", persist=False)
+            lang_checks["en_badge"] = app.rows[0].badge_label.cget("text")
+            lang_checks["en_title"] = app.title()
+            for mode in (MODE_TO_WORD, MODE_TO_EXCEL, MODE_TO_PPT, MODE_UNLOCK):
+                app.select_mode(mode)
+                mode_checks_en.append(app.start_btn.cget("text"))
+
+            # Switch live back to Traditional Chinese
+            app.set_language("zh_TW", persist=False)
+            lang_checks["back_zh_title"] = app.title()
 
             app.word_out_mode_var.set("custom_folder")
             app._update_word_output_controls()
@@ -93,9 +110,21 @@ def test_gui_all_four_modes_and_live_drag_drop(tmp_path: Path) -> None:
     app.mainloop()
 
     assert observed_names == ["中文拖放測試.pdf"]
-    assert any("Word" in t for t in mode_checks)
-    assert any("Excel" in t for t in mode_checks)
-    assert any("PPT" in t for t in mode_checks)
-    assert any("解鎖" in t for t in mode_checks)
+    assert any("Word" in t for t in mode_checks_zh)
+    assert any("Excel" in t for t in mode_checks_zh)
+    assert any("PPT" in t for t in mode_checks_zh)
+    assert any("解鎖" in t for t in mode_checks_zh)
+
+    assert "PDF 全能工具箱" in lang_checks["zh_title"]
+    assert "需開啟密碼" in lang_checks["zh_badge"]
+
+    assert "PDF Toolbox" in lang_checks["en_title"]
+    assert "Password Needed" in lang_checks["en_badge"]
+    assert any("Convert to Word" in t for t in mode_checks_en)
+    assert any("Convert to Excel" in t for t in mode_checks_en)
+    assert any("Convert to PPT" in t for t in mode_checks_en)
+    assert any("Unlock Batch" in t for t in mode_checks_en)
+
+    assert "PDF 全能工具箱" in lang_checks["back_zh_title"]
     assert app._drop_target is not None
     assert app._drop_target.is_installed is False

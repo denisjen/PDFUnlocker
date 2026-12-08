@@ -17,6 +17,7 @@ a = Analysis(
         "pdf_unlocker.cng_aes",
         "pdf_unlocker.engine",
         "pdf_unlocker.gui",
+        "pdf_unlocker.i18n",
         "pdf_unlocker.office_converters",
         "pdf_unlocker.win_dnd",
         "pdf_unlocker.word_converter",
