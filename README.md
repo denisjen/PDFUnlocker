@@ -90,14 +90,6 @@ pdf-unlocker/
 
 ---
 
-## 🧪 執行測試
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -v
-```
-
----
-
 ## 🔒 隱私與合法使用聲明
 
 - 所有解密與轉檔均 100% 在您的本機電腦完成，**絕不上傳任何檔案或密碼至網際網路**。

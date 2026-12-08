@@ -94,14 +94,6 @@ pdf-unlocker/
 
 ---
 
-## 🧪 Running Tests
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -v
-```
-
----
-
 ## ☕ Support the Project
 
 If you find PDF Toolbox helpful, voluntary donations via PayPal are always appreciated:
